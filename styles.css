@@ -317,7 +317,12 @@ body {
 /* optical sizing: the logos have very different aspect ratios */
 .affiliation-logos .logo-stanford { max-height: 100px; }
 .affiliation-logos .logo-slac { max-width: 205px; max-height: 64px; }
-.affiliation-logos .logo-genesis { max-height: 84px; }
+.affiliation-logos .logo-genesis {
+    max-height: 84px;
+    /* logo is pure black, so grayscale alone does nothing: lift it to the
+       same warm gray the Stanford and SLAC logos land on */
+    filter: invert(21%) grayscale(100%) sepia(25%);
+}
 
 .affiliation-logos a:hover img,
 .affiliation-logos a:focus-visible img {
