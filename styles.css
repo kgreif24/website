@@ -106,6 +106,17 @@ body {
     text-shadow: 0 2px 20px rgba(0, 0, 0, 0.15);
 }
 
+.headline {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: clamp(1rem, 2.4vw, 1.15rem);
+    font-weight: 400;
+    color: #e8dcc4; /* warm sepia parchment against the blue */
+    letter-spacing: 0.01em;
+    margin: calc(-1 * var(--space-sm)) auto var(--space-lg);
+    max-width: 52rem;
+}
+
 .header-links {
     display: flex;
     justify-content: center;
@@ -254,8 +265,9 @@ body {
 
 .bio-layout {
     display: grid;
-    grid-template-columns: 200px 1fr;
-    gap: var(--space-xl);
+    grid-template-columns: 240px 1fr;
+    column-gap: var(--space-xl);
+    row-gap: var(--space-lg);
     align-items: start;
     margin-bottom: var(--space-2xl);
 }
@@ -275,9 +287,71 @@ body {
     position: relative;
 }
 
+.affiliation-logos {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between; /* spread to match the bio text beside it */
+    align-self: stretch;
+    gap: var(--space-lg);
+    padding: var(--space-sm) 0;
+    width: 240px;
+}
+
+.affiliation-logos a {
+    display: block;
+    line-height: 0;
+}
+
+.affiliation-logos img {
+    max-width: 205px;
+    max-height: 84px;
+    width: auto;
+    height: auto;
+    /* muted, period-photo feel; full color on hover */
+    filter: grayscale(100%) sepia(25%);
+    opacity: 0.85;
+    transition: filter var(--transition-normal), opacity var(--transition-normal);
+}
+
+/* optical sizing: the logos have very different aspect ratios */
+.affiliation-logos .logo-stanford { max-height: 100px; }
+.affiliation-logos .logo-slac { max-width: 205px; max-height: 64px; }
+.affiliation-logos .logo-genesis {
+    max-height: 84px;
+    /* logo is pure black, so grayscale alone does nothing: lift it to the
+       same warm gray the Stanford and SLAC logos land on */
+    filter: invert(21%) grayscale(100%) sepia(25%);
+}
+
+.affiliation-logos a:hover img,
+.affiliation-logos a:focus-visible img {
+    filter: none;
+    opacity: 1;
+}
+
+@media (max-width: 700px) {
+    .affiliation-logos {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        width: auto;
+        max-width: 100%;
+    }
+
+    .affiliation-logos img {
+        max-width: 110px;
+        max-height: 44px;
+    }
+
+    .affiliation-logos .logo-stanford { max-height: 52px; }
+    .affiliation-logos .logo-genesis { max-height: 44px; }
+    .affiliation-logos .logo-slac { max-width: 110px; max-height: 44px; }
+}
+
 .profile-photo {
-    width: 200px;
-    height: 200px;
+    width: 240px;
+    height: 240px;
     object-fit: cover;
     border-radius: 8px;
     box-shadow: var(--shadow-medium);
@@ -289,11 +363,32 @@ body {
     padding-top: var(--space-sm);
 }
 
+.bio-pitch {
+    font-family: var(--font-serif);
+    font-size: 1.1rem;
+    line-height: 1.75;
+    color: #4a3b2a; /* sepia ink */
+    margin: 0;
+    align-self: center;
+}
+
+/* one continuous sepia rule under the photo + pitch row */
+.bio-rule {
+    grid-column: 1 / -1;
+    border: 0;
+    border-top: 1px solid #d9c9a8;
+    margin: 0;
+}
+
 .bio-paragraph {
     font-size: 1.1rem;
     line-height: 1.8;
     color: var(--text-secondary);
     margin: 0;
+}
+
+.bio-paragraph + .bio-paragraph {
+    margin-top: var(--space-md);
 }
 
 .research-interests {
