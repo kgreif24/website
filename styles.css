@@ -265,8 +265,9 @@ body {
 
 .bio-layout {
     display: grid;
-    grid-template-columns: 200px 1fr;
-    gap: var(--space-xl);
+    grid-template-columns: 240px 1fr;
+    column-gap: var(--space-xl);
+    row-gap: var(--space-lg);
     align-items: start;
     margin-bottom: var(--space-2xl);
 }
@@ -291,10 +292,8 @@ body {
     flex-direction: column;
     align-items: center;
     gap: var(--space-lg);
-    margin-top: var(--space-xl);
-    padding-top: var(--space-lg);
-    border-top: 1px solid #d9c9a8;
-    width: 200px;
+    padding-top: var(--space-sm);
+    width: 240px;
 }
 
 .affiliation-logos a {
@@ -343,8 +342,8 @@ body {
 }
 
 .profile-photo {
-    width: 200px;
-    height: 200px;
+    width: 240px;
+    height: 240px;
     object-fit: cover;
     border-radius: 8px;
     box-shadow: var(--shadow-medium);
@@ -361,9 +360,16 @@ body {
     font-size: 1.15rem;
     line-height: 1.75;
     color: #4a3b2a; /* sepia ink */
-    margin: 0 0 var(--space-lg);
-    padding-bottom: var(--space-lg);
-    border-bottom: 1px solid #d9c9a8;
+    margin: 0;
+    align-self: center;
+}
+
+/* one continuous sepia rule under the photo + pitch row */
+.bio-rule {
+    grid-column: 1 / -1;
+    border: 0;
+    border-top: 1px solid #d9c9a8;
+    margin: 0;
 }
 
 .bio-paragraph {
