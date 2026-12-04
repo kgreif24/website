@@ -313,6 +313,11 @@ body {
     transition: filter var(--transition-normal), opacity var(--transition-normal);
 }
 
+/* optical sizing: the logos have very different aspect ratios */
+.affiliation-logos .logo-stanford { max-height: 72px; }
+.affiliation-logos .logo-slac { max-width: 150px; }
+.affiliation-logos .logo-genesis { max-height: 60px; }
+
 .affiliation-logos a:hover img,
 .affiliation-logos a:focus-visible img {
     filter: none;
@@ -330,8 +335,11 @@ body {
 
     .affiliation-logos img {
         max-width: 110px;
-        max-height: 40px;
+        max-height: 44px;
     }
+
+    .affiliation-logos .logo-stanford { max-height: 52px; }
+    .affiliation-logos .logo-genesis { max-height: 44px; }
 }
 
 .profile-photo {
