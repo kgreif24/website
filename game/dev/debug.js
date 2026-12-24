@@ -8,15 +8,16 @@
 //
 // Commands, comma separated, run in order once the game has started:
 //   play            enter the game            exit        leave it
-//   start           dismiss the opening card
 //   skip:S          simulate S seconds
 //   tp:X:Z[:DEG]    put the whale at (X, Z), optionally heading DEG degrees
 //   ship:X:Z        put the ship at (X, Z)
 //   eat:N           set the number of squid eaten
 //   harpoon         make the ship throw one
 //   go:DX:DZ:S      swim in screen direction (DX, DZ) for S seconds
-//   win             jump straight to the ending card
-//   again / roam    the two buttons on the ending card
+//   win             sink the ship where she is and jump straight to the closing quote
+//   ending[:N]      with the ship sinking or sunk, run on until the Rachel has left; print when
+//                   everything happened, in seconds after `won`. With N, do that for N sinkings
+//                   at random spots, and print the slowest, and any that went wrong
 //   nowater         hide the sea, to inspect things
 //   squid:X:Z       move a living squid to (X, Z)
 //   log[:LABEL]     print the state of the game to the console
@@ -164,7 +165,7 @@ export function run(game) {
             if (whale.speed < 1) out.stopped++;
             // can he always swim back to the middle?
             simulate(25, () => {
-                if (game.play.phase === 'won') document.querySelectorAll('.hud-ending .hud-button')[1].click();
+                if (game.play.phase === 'won') { game.exit(); game.enter(); }
                 steerFor({ x: 0, z: 0 });
                 return Math.hypot(whale.x, whale.z) < 12;
             });
@@ -175,10 +176,49 @@ export function run(game) {
         print('shove', out);
     }
 
+    function ending() {
+        const out = { won: game.play.phase === 'won' ? 0 : null, seen: null, beside: null, taken: null, leaving: null, over: null, overs: 0 };
+        const { rachel } = game.play, from = events.length;
+        const spot = [r1(ship.x), r1(ship.z)];
+        let whaleGap = 1e9, rachelShore = 1e9, coffin = false;
+        simulate(60, (time) => {
+            if (game.play.phase === 'won') out.won ??= time;
+            if (edge(rachel) > -5 && rachel.wait <= 0) out.seen ??= time;
+            if (rachel.stage === 'beside') out.beside ??= time;
+            if (rachel.stage === 'leaving') out.leaving ??= time;
+            if (coffin && !game.play.debug.coffin) out.taken ??= time;
+            coffin = game.play.debug.coffin;
+            if (rachel.stage !== 'away' && rachel.wait <= 0) {
+                whaleGap = Math.min(whaleGap, apart(whale, rachel));
+                rachelShore = Math.min(rachelShore, shore(rachel));
+            }
+            if (events.slice(from).includes('over')) out.over ??= time;
+            return out.over !== null && time > out.over + 2; // a little longer, in case it comes twice
+        });
+        for (const key of ['seen', 'beside', 'taken', 'leaving', 'over', 'won']) if (out[key] !== null) out[key] = r1(out[key] - out.won);
+        out.overs = events.slice(from).filter((e) => e === 'over').length;
+        return { ...out, whaleGap: r1(whaleGap), rachelShore: r1(rachelShore), spot };
+    }
+
+    function endings(count) {
+        const all = [], odd = [];
+        for (let i = 0; i < count; i++) {
+            if (game.play.phase === 'won') { game.exit(); game.enter(); }
+            Object.assign(ship, spot(), { arriving: false });
+            Object.assign(whale, i % 2 ? spot() : { x: ship.x, z: ship.z }, { speed: 0 });
+            game.play.debug.win();
+            const one = ending();
+            all.push(one);
+            if (one.overs !== 1 || one.taken === null || one.rachelShore < 4) odd.push(one);
+        }
+        all.sort((a, b) => a.over - b.over);
+        print('endings', { fastest: all[0], median: all[count >> 1], slowest: all[count - 1], odd });
+    }
+
     function bot(rounds, skill = 1) {
         const all = [];
         for (let i = 0; i < rounds; i++) {
-            if (game.play.phase === 'won') document.querySelector('.hud-ending .hud-button').click();
+            if (game.play.phase === 'won') { game.exit(); game.enter(); }
             const from = events.length;
             let fed = 0;
             held = { x: 0, z: 0, throttle: skill, spout: false };
@@ -206,7 +246,6 @@ export function run(game) {
         const n = args.map(Number);
         if (name === 'play') game.enter();
         else if (name === 'exit') game.exit();
-        else if (name === 'start') game.hud.showIntro(false);
         else if (name === 'skip') simulate(n[0]);
         else if (name === 'tp') {
             game.play.whale.x = n[0];
@@ -222,10 +261,11 @@ export function run(game) {
             held = { x: n[0], z: n[1], throttle: 1, spout: false };
             simulate(n[2]);
             held = null;
-        } else if (name === 'again') document.querySelector('.hud-ending .hud-button').click();
-        else if (name === 'roam') document.querySelectorAll('.hud-ending .hud-button')[1].click();
-        else if (name === 'win') game.play.debug.win();
-        else if (name === 'squid') {
+        } else if (name === 'win') game.play.debug.win();
+        else if (name === 'ending') {
+            if (n[0]) endings(n[0]);
+            else print('ending', ending());
+        } else if (name === 'squid') {
             const squid = squids.find((s) => s.alive) || squids[0];
             squid.x = n[0];
             squid.z = n[1];
@@ -252,11 +292,13 @@ export function run(game) {
                 phase: game.play.phase, eaten: game.play.eaten,
                 whale: [whale.x, whale.z, whale.heading, whale.speed].map(r1),
                 ship: [ship.x, ship.z, ship.heading, ship.speed].map(r1), afloat: ship.afloat, arriving: ship.arriving, apart: r1(apart(ship, whale)),
+                rachel: [game.play.rachel.stage, ...['x', 'z', 'heading', 'speed', 'wait'].map((k) => r1(game.play.rachel[k]))].join(' '), coffin: game.play.debug.coffin,
                 squid: squids.filter((s) => s.alive).length, first: [squids[0].x, squids[0].z].map(r1),
                 harpoons: game.play.debug.harpoons.map((h) => h.state).join(' '),
                 counter: document.querySelectorAll('.hud-squid .is-eaten').length,
                 open: [...document.querySelectorAll('.hud-card.is-open .hud-title')].map((e) => e.textContent),
-                quest: document.querySelector('.hud-quest-text').textContent,
+                quote: document.querySelector('.hud-finale').classList.contains('is-open'),
+                playing: document.body.classList.contains('is-playing'),
                 events: events.splice(0),
             });
         } else if (name === 'nowater') game.world.water.group.visible = false;

@@ -3,8 +3,12 @@
 A small 3D game that lives behind the website. The sea, with its four islands,
 is the page background, always seen from the same fixed point. Clicking the white
 whale at the bottom of the page lifts the content away and hands you the whale:
-eat three squid, then sink the ship that has been following you. The picture
-never scrolls; everything happens in that one view.
+eat three squid, then sink the ship that has been following you. The game says
+none of this: there are no instructions, only three squid that appear in the
+corner as they are eaten. When the ship is sunk another ship collects the
+floating coffin, a line of Melville rises from the foot of the screen, and the
+page comes back by itself. The picture never scrolls; everything happens in that
+one view.
 
 Everything is plain ES modules loaded straight by the browser. There is no build
 step: GitHub Pages serves these files as they are, and all the work happens in
@@ -18,12 +22,12 @@ the visitor's browser.
       world.js           the fixed view, the sea, the islands and where they sit
       play.js            game rules: whale, ship, squid, harpoons, ending
       input.js           keyboard and pointer steering
-      hud.js             on-screen text and island cards
-      game.css           styles for the sea canvas, the whale button and the on-screen text
+      hud.js             squid counter, island cards and the closing quote
+      game.css           styles for the sea canvas, the whale button and what hud.js draws
       lib/kit.js         palette + low-poly building helpers (start here)
       lib/stage.js       lights and the sea surface
       islands/*.js       one file per island
-      entities/*.js      whale, squid, ship
+      entities/*.js      whale, squid, and the two ships (the Pequod and the Rachel share ship.js)
       dev/               development helpers (model previewer, URL scripting); not used by the site
       vendor/three/      three.js, vendored (MIT)
 
@@ -40,14 +44,14 @@ Modules do not load from `file://`, so serve the folder:
 ### Testing without clicking
 
 Adding `?debug=` to the site's URL scripts the game (see the top of
-`dev/debug.js`): `index.html?debug=play,start,tp:14:-96,eat:3,skip:2` enters the
+`dev/debug.js`): `index.html?debug=play,tp:14:-96,eat:3,skip:2` enters the
 game, moves the whale next to the Alps, feeds it three squid and runs two
 seconds. In this mode the page holds its `load` event until the scene is set, so
 headless Chrome can photograph it:
 
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
         --window-size=1440,900 --virtual-time-budget=4000 --screenshot=shot.png \
-        "http://localhost:8000/index.html?debug=play,start,skip:4"
+        "http://localhost:8000/index.html?debug=play,skip:4"
 
 `dev/frame.html?w=390&h=844&debug=...` shows the site in a phone-sized frame.
 

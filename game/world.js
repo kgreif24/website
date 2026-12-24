@@ -41,7 +41,7 @@ export const ISLANDS = [
         id: 'uci',
         create: createUci,
         corner: 'sw',
-        height: 11,
+        height: 14,
         card: {
             kicker: '2020 – 2026',
             title: 'University of California, Irvine',

@@ -1,7 +1,7 @@
-// Stanford: Hoover Tower, a corner of the Main Quad, and a short Palm Drive.
+// Stanford: Hoover Tower, Tanner Fountain in front of it, and a corner of the Main Quad.
 
 import * as THREE from 'three';
-import { C, mesh, group, box, cyl, cone, ball, rng, islandBase, palm, roundTree, bake } from '../lib/kit.js';
+import { C, mat, mesh, group, box, cyl, cone, ball, rng, islandBase, palm, roundTree, bake } from '../lib/kit.js';
 
 const RADIUS = 24;            // collision radius
 const LAND = 23.2;            // a touch smaller, so the wobbly beach stays inside it
@@ -12,7 +12,9 @@ const GRASS = 0xa9b768;      // dry California gold-green
 const LAWN = 0x86ae5e;
 const WINDOW = 0x6b5a4c;     // warm dark behind the window strips
 const ROOF_DARK = 0xa84a34;
-const CARDINAL = 0xb3262e;
+const PAVING = 0xeadfc6;     // pale stone of the fountain plaza
+const WATER = 0x58a9cb;
+const SPRAY = 0xd3ebf4;
 
 // ---------------------------------------------------------------------------
 // Local shapes
@@ -173,18 +175,77 @@ function pavilion(size, h, o) {
 }
 
 // ---------------------------------------------------------------------------
-// The Oval's flower bed: a red block S on a green lawn
+// Tanner Fountain: a wide, low stone basin on a round plaza. A ring of jets
+// arcs in to a plume in the middle. Everything stands on y = 0.
 // ---------------------------------------------------------------------------
-function flowerBed(o) {
+const PLAZA_R = 5.7;
+const BASIN_R = 3.9;          // inside of the stone rim
+const WATER_Y = 0.5;
+const JETS = 14;
+const JET_FROM = 3.45, JET_TO = 0.75, JET_H = 1.9;
+const DROPS = 3;              // drops in flight on each jet
+
+// Height above the water of a jet, p = 0 at its nozzle and 1 where it lands.
+const jetHeight = (p) => 4 * JET_H * p * (1 - p);
+
+function fountainStone(o) {
     const g = group(o);
-    const r = rng(11);
-    g.add(cyl(1, 1, 0.3, C.sandstone, { y: 0.1, s: [2.9, 1, 2.5] }, 20));
-    g.add(cyl(1, 1, 0.3, LAWN, { y: 0.17, s: [2.65, 1, 2.25] }, 20));
-    const rows = ['.#####.', '##...##', '##.....', '.#####.', '.....##', '##...##', '.#####.'];
-    rows.forEach((row, j) => [...row].forEach((cell, i) => {
-        if (cell === '#') g.add(ball(r.range(0.29, 0.36), CARDINAL, { x: (i - 3) * 0.42, y: 0.42, z: (j - 3) * 0.5, ry: r() * 3 }, 0));
-    }));
+    g.add(cyl(PLAZA_R, PLAZA_R, 0.2, C.sandstoneDark, { y: 0.06 }, 24));
+    g.add(cyl(PLAZA_R - 0.4, PLAZA_R - 0.4, 0.2, PAVING, { y: 0.1 }, 24));
+    const rim = [[BASIN_R + 0.75, 0.1], [BASIN_R + 0.6, 0.85], [BASIN_R, 0.85], [BASIN_R, 0.2]];
+    g.add(mesh(new THREE.LatheGeometry(rim.map((p) => new THREE.Vector2(...p)), 24), C.sandstone));
+    g.add(cyl(BASIN_R + 0.05, BASIN_R + 0.05, 0.3, WATER, { y: WATER_Y - 0.15 }, 24));
     return g;
+}
+
+// The arcs of water, all in one mesh standing on the water surface.
+function makeJets() {
+    const jets = new THREE.Group();
+    const points = [];
+    for (let i = 0; i <= 7; i++) points.push(new THREE.Vector3(JET_FROM + (JET_TO - JET_FROM) * i / 7, jetHeight(i / 7), 0));
+    const arc = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 7, 0.11, 4);
+    for (let i = 0; i < JETS; i++) jets.add(mesh(arc, SPRAY, { ry: (i + 0.5) / JETS * Math.PI * 2 }));
+    const merged = bake(jets);
+    merged.castShadow = false;
+    merged.userData.keep = true;
+    return merged;
+}
+
+// The parts that move: jets, plume, drops riding the jets, ripples on the water.
+function makeSpray(o) {
+    const g = group(o);
+    g.userData.keep = true;
+    const jets = makeJets();
+    // four blobs of foam, stacked and narrowing upwards: [radius, y, stretch]
+    const plume = group({}, ...[[1.05, 0.2, 0.7], [0.78, 1, 1.2], [0.58, 2, 1.3], [0.36, 2.9, 1.4]].map(([r, y, sy]) => ball(r, C.foam, { y, s: [1, sy, 1], ry: y }, 1)));
+    const drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.21, 0), mat(C.white), JETS * DROPS);
+    const ripples = [0, 1].map(() => mesh(new THREE.RingGeometry(0.9, 1, 24).rotateX(-Math.PI / 2), C.seaSky, { y: 0.03, cast: false }));
+    bake(plume);
+    g.add(jets, plume, drops, ...ripples);
+
+    const m = new THREE.Matrix4();
+    function update(t) {
+        jets.scale.y = 1 + Math.sin(t * 2.1) * 0.1;
+        plume.scale.y = 1 + Math.sin(t * 2.1 + 0.9) * 0.16 + Math.sin(t * 5.3) * 0.05;
+        for (let i = 0; i < JETS; i++) {
+            const a = (i + 0.5) / JETS * Math.PI * 2;
+            for (let k = 0; k < DROPS; k++) {
+                const p = (t * 0.7 + k / DROPS + i * 0.09) % 1;
+                const r = JET_FROM + (JET_TO - JET_FROM) * p;
+                const size = Math.min(1, p * 6, (1 - p) * 6); // grows at the nozzle, melts into the plume
+                m.makeScale(size, size, size);
+                m.setPosition(Math.cos(a) * r, jetHeight(p) * jets.scale.y, -Math.sin(a) * r);
+                drops.setMatrixAt(i * DROPS + k, m);
+            }
+        }
+        drops.instanceMatrix.needsUpdate = true;
+        // each ripple starts under the plume and ends inside the stone rim
+        for (let i = 0; i < ripples.length; i++) {
+            const r = 0.6 + (BASIN_R - 0.2) * ((t * 0.3 + i / ripples.length) % 1);
+            ripples[i].scale.set(r, 1, r);
+        }
+    }
+    return { group: g, update };
 }
 
 // ---------------------------------------------------------------------------
@@ -227,28 +288,27 @@ export function create() {
         g.add(roundTree(3.4, { x: s * 8, y: top + 0.4, z: qz + 5.4, ry: r() * 6 }));
     }
 
-    // Palm Drive, the Oval and the steps down to the beach
-    const ovalZ = 7;
-    g.add(box(4.4, 0.12, 4, C.path, { y: top + 0.05, z: 3.4 }));
-    g.add(cyl(1, 1, 0.12, C.path, { y: top + 0.06, z: ovalZ, s: [4.3, 1, 3.7] }, 20));
+    // the fountain plaza, joined to the tower steps and to the steps down to the beach
+    const plazaZ = 8;
+    g.add(box(4.4, 0.12, 2.4, C.path, { y: top + 0.05, z: 2.4 }));
+    g.add(fountainStone({ y: top, z: plazaZ }));
     const front = base.outline(Math.PI / 2);
     const lawnEdge = base.topRadius * front, sandEdge = LAND * 0.83 * front;
-    g.add(box(2.8, 0.12, lawnEdge - 10, C.path, { y: top + 0.03, z: (lawnEdge + 10) / 2 }));
+    g.add(box(2.8, 0.12, lawnEdge - 13, C.path, { y: top + 0.03, z: (lawnEdge + 13) / 2 }));
     const run = (sandEdge - lawnEdge) / 3;
     for (let i = 0; i < 4; i++) {
         const y = top + 0.1 - i * 0.33;
         g.add(box(3.4, 1.4, run + 0.02 * i, i % 2 ? C.sandstoneDark : C.sandstone, { y: y - 0.7, z: lawnEdge + run * i }));
     }
-    g.add(flowerBed({ y: top + 0.1, z: ovalZ }));
+    // palms curve round the plaza, leaving the view of the water open
     for (const s of [-1, 1]) {
-        for (let i = 0; i < 3; i++) {
-            g.add(palm(r.range(4.6, 5.3), { x: s * 2.9, y: top - 0.05, z: 11.4 + i * 2.5, ry: s > 0 ? r.range(-0.6, 0.6) : Math.PI + r.range(-0.6, 0.6) }));
+        for (const [x, z, h] of [[7.4, 8.4, 5.4], [7.1, 12.2, 5], [5.2, 15.2, 4.5]]) {
+            g.add(palm(h, { x: s * x, y: top - 0.05, z, ry: s > 0 ? r.range(-0.6, 0.6) : Math.PI + r.range(-0.6, 0.6) }));
         }
-        g.add(palm(5.6, { x: s * 6.2, y: top - 0.05, z: 9.2, ry: s > 0 ? 0.3 : 2.8 }));
     }
 
     // oaks and shrubs around the back and sides
-    for (const [x, z, h] of [[-6, -13, 4.4], [-10.5, -10.5, 3.8], [5, -13.4, 4], [9.5, -11.2, 4.6], [0.5, -14.2, 3.6], [-9.5, 11, 3.2], [10, 10.8, 3.5]]) {
+    for (const [x, z, h] of [[-6, -13, 4.4], [-10.5, -10.5, 3.8], [5, -13.4, 4], [9.5, -11.2, 4.6], [0.5, -14.2, 3.6], [-11.6, 9.8, 3.2], [11.8, 9.6, 3.5]]) {
         g.add(roundTree(h, { x, y: top - 0.05, z, ry: r() * 6 }));
     }
     for (const s of [-1, 1]) {
@@ -258,6 +318,8 @@ export function create() {
     bake(g);
 
     // ---- moving parts ----
+    const spray = makeSpray({ y: top + WATER_Y, z: plazaZ });
+    g.add(spray.group);
     const birds = [];
     for (let i = 0; i < 3; i++) {
         const b = makeBird();
@@ -266,6 +328,7 @@ export function create() {
     }
 
     function update(dt, t) {
+        spray.update(t);
         for (let i = 0; i < birds.length; i++) {
             const { bird, left, right } = birds[i];
             const a = t * 0.35 + i * 0.62 + (i === 2 ? 2.4 : 0);

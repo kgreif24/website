@@ -15,6 +15,10 @@ import { C, mat, mesh, box, cyl, cone, ball, group, place, rng, coastline, pine,
 const RADIUS = 34;
 const MEADOW = 2.3;          // height of the flat green land
 
+// The whole island is modelled with the lift running along z, then turned by
+// this much about the vertical so the lift and the piste are seen diagonally.
+const TURN = -Math.PI / 6;
+
 // Peaks: position, height above the meadow, foot radius, and ridge phases.
 const PEAKS = [
     { x: 2, z: -10, h: 28, r: 25, p: 1.25, a: 0.4, b: 1.0 },
@@ -42,7 +46,10 @@ const PISTE = [
 const PISTE_HALF = 2.5;      // half width of the groomed snow
 const PISTE_LIFT = 0.35;     // the snow lies this far above the graded ground
 
-const CHALET = { x: 14.5, z: 15.5, ry: -0.3 };
+const CHALET = { x: 14, z: 13.6, ry: 0.22 };
+
+// Cows in the meadow: x, z, heading.
+const COWS = [[22.5, 6.5, 2.2], [21, 9.5, -0.6], [-15.1, 18.5, 1.1], [-17.1, 15.4, -1.9]];
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, f) => a + (b - a) * f;
@@ -559,6 +566,7 @@ function buildScenery(rows, land) {
         if (Math.abs(x - LIFT_X) < 4 && z > LIFT_Z1 - 4 && z < LIFT_Z0 + 5) continue;
         if (Math.hypot(x - CHALET.x, z - CHALET.z - 1) < 8.2) continue;
         if (x < -10 && z > 14.5 && z > -x - 2) continue;                          // room for the cows
+        if (COWS.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 3)) continue;
         if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.9)) continue;
         trees.push({ x, z });
         const tree = pine(h, { ry: rand.range(0, 6) });
@@ -582,13 +590,12 @@ function buildScenery(rows, land) {
         }
     }
 
-    // the summit cross
+    // the summit cross, square to the viewer
     const top = PEAKS[0];
-    g.add(group({ x: top.x, y: MEADOW + top.h - 0.4, z: top.z },
+    g.add(group({ x: top.x, y: MEADOW + top.h - 0.4, z: top.z, ry: -TURN },
         box(0.26, 3, 0.26, C.woodDark, { y: 1.4 }), box(1.5, 0.26, 0.26, C.woodDark, { y: 2.1 })));
 
-    // cows in the meadow
-    for (const [x, z, ry] of [[22.5, 6.5, 2.2], [21, 9.5, -0.6], [-14.5, 18, 1.1], [-12, 20.5, -1.9]]) {
+    for (const [x, z, ry] of COWS) {
         const cow = buildCow();
         cow.rotation.y = ry;
         put(cow, x, z, 0.05);
@@ -671,7 +678,7 @@ const JACKETS = [C.coral, C.gold, 0x3f8fd0, 0xd8508a, 0x58b368, 0xf0803c, 0x8a63
 
 // ---------------------------------------------------------------------------
 export function create() {
-    const g = new THREE.Group();
+    const g = new THREE.Group(); // everything, in the island's own unturned space
 
     const rows = layPiste();
     const lift = layLift(rows);
@@ -700,6 +707,7 @@ export function create() {
         sitJacket.setColorAt(i, tint);
     }
     const PUFFS = 5;
+    const windX = Math.cos(TURN), windZ = Math.sin(TURN); // the smoke drifts to screen-right
     const smoke = crowd(group({}, ball(0.6, C.white, {}, 0)), PUFFS);
     smoke.castShadow = false;
     g.add(chairs, standBody, standJacket, sitBody, sitJacket, smoke);
@@ -765,7 +773,8 @@ export function create() {
         for (let i = 0; i < PUFFS; i++) {
             let u = t / 7 + i / PUFFS;
             u -= Math.floor(u);
-            pose.position.set(chimney.x + u * u * 2.6, chimney.y + u * 5.5, chimney.z + 0.4 * Math.sin(u * 5 + i));
+            const drift = u * u * 2.6, waft = 0.4 * Math.sin(u * 5 + i);
+            pose.position.set(chimney.x + windX * drift - windZ * waft, chimney.y + u * 5.5, chimney.z + windZ * drift + windX * waft);
             pose.rotation.set(u * 2, i + u, 0);
             pose.scale.setScalar(1.5 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.7)), 0.8) + 0.001);
             pose.updateMatrix();
@@ -775,5 +784,6 @@ export function create() {
     }
     update(0, 0);
 
-    return { group: g, radius: RADIUS, update };
+    g.rotation.y = TURN;
+    return { group: group({}, g), radius: RADIUS, update };
 }

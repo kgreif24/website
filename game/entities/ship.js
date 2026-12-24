@@ -1,10 +1,15 @@
 // The Pequod: a chunky three-masted whaler trimmed with whale ivory, plus the
-// little harpoon she throws.
+// little harpoon she throws. The Rachel, who picks up the coffin at the very end,
+// is the same ship in other colours.
 //
 //   const ship = createShip();
 //   ship.update(dt, t, { speed, turn })   speed 0..1, turn -1..1 (+ = bow towards local +X)
 //   ship.sink();                          gentle ~6 s sinking, then a coffin life-buoy bobs up
+//   ship.coffinUp                         true once the buoy is afloat and has settled a little
+//   ship.takeCoffin();                    somebody hoists the buoy aboard: it lifts and is gone
 //   ship.reset();                         afloat again, instantly
+//
+//   const rachel = createRachel();        same thing; a little smaller, see RACHEL below
 //
 // The ship faces +Z with her origin on the waterline amidships. She rides the
 // same waveHeight() the sea is drawn with, measured from wherever `group` is,
@@ -20,6 +25,26 @@
 import * as THREE from 'three';
 import { C, mat, mesh, box, cyl, cone, ball, group as grp, rng, bake } from '../lib/kit.js';
 import { waveHeight } from '../lib/stage.js';
+
+// What sets one ship apart from another. `hull` runs from the rail down to the keel.
+const PEQUOD = {
+    name: 'pequod',
+    hull: [0x68503a, C.sandstoneDark, 0x68503a, C.woodDark, C.woodDark],
+    sail: C.sail, patch: C.sandstoneDark,
+    pennant: 0xc93f2b, glow: 0x4a140c,
+    ahab: true,
+    boats: [[1, -1.9], [-1, -1.9], [-1, 2.2]], // [side, z]
+};
+// Black with a white band, under tanned sails. One of her whaleboats is missing:
+// she was out looking for it when she found Ishmael instead.
+const RACHEL = {
+    name: 'rachel',
+    hull: [C.black, C.white, C.black, C.black, C.brickDark],
+    sail: 0xf08a5a, patch: 0xb5563a,
+    pennant: C.white, glow: 0x3a3a38,
+    ahab: false,
+    boats: [[1, -1.9], [-1, -1.9]],
+};
 
 const TAU = Math.PI * 2;
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -69,7 +94,7 @@ function halfWidth(z) {
     return 0.16;
 }
 
-function buildHull(g) {
+function buildHull(g, bandColor) {
     const r = rng(1851);
     // rows, top to bottom: rail, wale top, wale bottom, waterline, bilge, keel
     const wide = [0.97, 1, 1, 0.95, 0.66, 0.07];
@@ -84,7 +109,6 @@ function buildHull(g) {
             z - bow * bowIn[k] + stern * sternIn[k],
         ]);
     });
-    const bandColor = [0x68503a, C.sandstoneDark, 0x68503a, C.woodDark, C.woodDark];
     const n = pts.length;
     for (let k = 0; k < 5; k++) {
         const list = [];
@@ -148,7 +172,7 @@ function buildHull(g) {
 // ---------------------------------------------------------------------------
 // What stands on deck
 // ---------------------------------------------------------------------------
-function buildDeck(g) {
+function buildDeck(g, ahab) {
     // tryworks: the brick furnace for boiling oil, two iron pots and two flues
     const ty = deckY(2.1, 0);
     g.add(box(1.9, 0.85, 1.35, C.coralDark, { y: ty + 0.42, z: 2.1 }));
@@ -178,6 +202,7 @@ function buildDeck(g) {
     }
     g.add(cyl(0.12, 0.12, 0.6, C.woodDark, { y: qy - 0.25, z: -6.1 }, 6));
 
+    if (!ahab) return;
     // Captain Ahab, steadied by the rail, one leg whalebone
     const ay = deckY(-5.5, 1) + 0.3;
     g.add(box(0.95, 0.3, 0.95, C.wood, { x: 1.1, y: ay - 0.15, z: -5.5 }));
@@ -211,8 +236,8 @@ function whaleboat() {
     return g;
 }
 
-function buildBoats(g) {
-    for (const [m, z] of [[1, -1.9], [-1, -1.9], [-1, 2.2]]) {
+function buildBoats(g, boats) {
+    for (const [m, z] of boats) {
         const x = halfWidth(z) + 0.72, y = railY(z, 0) + 0.12;
         const b = whaleboat();
         b.position.set(m * x, y, z);
@@ -278,11 +303,11 @@ function buildRig(g) {
 
 // All the canvas is one mesh. Each sail is a patch between four corners, pushed
 // out in the middle; update() just varies how far.
-function buildSails() {
+function buildSails(sail, patch) {
     const base = [], push = [], phase = [], color = [];
     const NU = 5, NV = 4;
     const r = rng(77);
-    const tint = new THREE.Color(), dark = new THREE.Color(C.sandstoneDark);
+    const tint = new THREE.Color(), dark = new THREE.Color(patch);
     const addSail = (a, b, c, d, out, belly) => {  // a,b along the foot; d,c along the head
         const ph = r.range(0, TAU);
         const at = (i, j) => {
@@ -294,7 +319,7 @@ function buildSails() {
         const shade = r.range(0, 0.1);
         for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
             // canvas strips, each a touch different, and the odd darker patch
-            tint.set(C.sail).lerp(dark, shade + (i % 2) * 0.05 + (r() < 0.05 ? 0.22 : 0));
+            tint.set(sail).lerp(dark, shade + (i % 2) * 0.05 + (r() < 0.05 ? 0.22 : 0));
             const q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
             for (const n of [0, 1, 2, 0, 2, 3]) {
                 base.push(...q[n].p);
@@ -341,7 +366,7 @@ function buildSails() {
 }
 
 // A swallow-tailed streamer at the main top, blowing downwind like the sails.
-function buildPennant() {
+function buildPennant(color, glow) {
     const N = 9, LEN = 3.6;
     const geometry = new THREE.BufferGeometry();
     const pos = new THREE.Float32BufferAttribute(new Float32Array((N + 1) * 6), 3);
@@ -349,7 +374,7 @@ function buildPennant() {
     for (let i = 0; i < N; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     geometry.setAttribute('position', pos);
     geometry.setIndex(index);
-    const m = mesh(geometry, mat(0xc93f2b, { side: THREE.DoubleSide, emissive: 0x4a140c }), { y: 14.35, z: 0.1, ry: -0.65 });
+    const m = mesh(geometry, mat(color, { side: THREE.DoubleSide, emissive: glow }), { y: 14.35, z: 0.1, ry: -0.65 });
     m.userData.keep = true;
     m.frustumCulled = false;
     const arr = pos.array;
@@ -485,6 +510,8 @@ function buildCoffin() {
 // ---------------------------------------------------------------------------
 const SUNK_AT = 6.2;       // the masthead has just slipped under
 const COFFIN_AT = 7.4;     // the life-buoy starts to rise
+const COFFIN_UP_AT = 9.2;  // ... and by now it is bobbing about on the surface
+const HOIST = 0.8;         // how long it takes to lift the life-buoy out of the water
 const HIDE_SHIP_AT = 8.0;  // by now she is wholly below the opaque sea bed
 //                 time, depth, bow-down, list, yaw
 const SINK_KEYS = [
@@ -513,18 +540,18 @@ function sinkCurve(c, T) {
 }
 
 // ---------------------------------------------------------------------------
-export function createShip() {
+export function createShip(look = PEQUOD) {
     const group = new THREE.Group();
-    group.name = 'pequod';
+    group.name = look.name;
 
     const boat = new THREE.Group();
     boat.rotation.order = 'YXZ';
     group.add(boat);
-    buildHull(boat);
-    buildDeck(boat);
-    buildBoats(boat);
+    buildHull(boat, look.hull);
+    buildDeck(boat, look.ahab);
+    buildBoats(boat, look.boats);
     buildRig(boat);
-    const sails = buildSails(), pennant = buildPennant();
+    const sails = buildSails(look.sail, look.patch), pennant = buildPennant(look.pennant, look.glow);
     boat.add(sails.mesh, pennant.mesh);
     bake(boat);
 
@@ -532,7 +559,7 @@ export function createShip() {
     const e = group.matrixWorld.elements;
     let now = 0;
     const surface = (x, z) =>
-        waveHeight(e[0] * x + e[8] * z + e[12], e[2] * x + e[10] * z + e[14], now) - e[13];
+        (waveHeight(e[0] * x + e[8] * z + e[12], e[2] * x + e[10] * z + e[14], now) - e[13]) / e[5];
 
     const foam = buildFoam(surface);
     group.add(foam.mesh);
@@ -553,7 +580,8 @@ export function createShip() {
     const R = Float32Array.from({ length: 256 }, () => r());
 
     // Everything that changes over time lives here, so reset() has one job.
-    const S = { T: -1, speed: 0, turn: 0, travel: 0 };
+    // T = seconds since sink(), taken = seconds since takeCoffin(); negative before that.
+    const S = { T: -1, taken: -1, speed: 0, turn: 0, travel: 0 };
 
     function poseBoat(t, T) {
         const lively = 0.55 + 0.45 * S.speed;
@@ -635,7 +663,7 @@ export function createShip() {
             const rad = 0.8 + 10 * (1 - (1 - a) * (1 - a));
             foam.ring(1 + k, 0, 0, rad, rad, 1.3 - 0.7 * a, a > 0 && a < 1 ? 0.7 * (1 - a) * Math.min(1, a * 10) : 0);
         }
-        const c = smooth(COFFIN_AT + 0.4, COFFIN_AT + 1.4, T);
+        const c = smooth(COFFIN_AT + 0.4, COFFIN_AT + 1.4, T) * (1 - smooth(HOIST * 0.4, HOIST + 0.6, S.taken));
         foam.ring(3, 0, 0, 1.35 + 0.1 * Math.sin(t * 1.9), 1.35 + 0.1 * Math.sin(t * 1.9), 0.55, 0.5 * c);
         foam.done();
     }
@@ -671,14 +699,15 @@ export function createShip() {
     }
 
     function poseCoffin(t, T) {
-        coffin.visible = T >= COFFIN_AT;
+        coffin.visible = T >= COFFIN_AT && S.taken < HOIST;
         if (!coffin.visible) return;
-        const s = T - COFFIN_AT;
+        const s = T - COFFIN_AT, hoist = clamp01(S.taken / HOIST);
         // rises from under the sea bed, bobs right up, and settles
         const rise = s < 0.8 ? lerp(-9.5, 0, s / 0.8) : 1.5 * Math.exp(-(s - 0.8) * 0.95) * Math.sin((s - 0.8) * 4.2);
         const settle = Math.exp(-s * 0.9);
         const slopeZ = surface(0, 1.5) - surface(0, -1.5), slopeX = surface(0.8, 0) - surface(-0.8, 0);
-        coffin.position.set(0, surface(0, 0) + 0.2 + rise + 0.08 * Math.sin(t * 1.9), 0);
+        coffin.position.set(0, surface(0, 0) + 0.2 + rise + 0.08 * Math.sin(t * 1.9) + 2.6 * hoist * hoist, 0);
+        coffin.scale.setScalar(Math.max(0.01, 1 - hoist * hoist * hoist));
         coffin.rotation.set(-1.1 * settle - slopeZ * 0.33 + 0.07 * Math.sin(t * 1.4), 0.95 + s * 0.06, slopeX * 0.6 + 0.09 * Math.sin(t * 1.1 + 2));
     }
 
@@ -693,6 +722,7 @@ export function createShip() {
 
     function update(dt, t, state) {
         if (S.T >= 0) S.T += dt;
+        if (S.taken >= 0) S.taken += dt;
         const afloat = S.T < 0;
         const speed = afloat && state && state.speed ? clamp01(state.speed) : 0;
         const turn = afloat && state && state.turn ? Math.max(-1, Math.min(1, state.turn)) : 0;
@@ -710,14 +740,23 @@ export function createShip() {
         radius: 5,
         update,
         sink() { if (S.T < 0) S.T = 0; },
+        takeCoffin() { if (S.taken < 0) S.taken = 0; },
         reset() {
-            S.T = -1;
+            S.T = S.taken = -1;
             S.speed = S.turn = S.travel = 0;
             pose(now);
         },
         get sinking() { return S.T >= 0; },
         get sunk() { return S.T >= SUNK_AT; },
+        get coffin() { return coffin.visible; },
+        get coffinUp() { return S.T >= COFFIN_UP_AT; },
     };
+}
+
+export function createRachel() {
+    const ship = createShip(RACHEL);
+    ship.group.scale.setScalar(0.9);
+    return ship;
 }
 
 // ---------------------------------------------------------------------------

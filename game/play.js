@@ -5,8 +5,9 @@
 //   hunting  eat GOAL squid while the ship follows and throws the odd harpoon
 //   powered  the whale can now ram the ship
 //   sinking  the ship is going down
-//   won      the ending card is showing
-//   roam     the ship is gone; swim around and visit the islands
+//   won      the ship is gone and the closing quote is showing. The Rachel comes
+//            for the coffin that is left floating and sails off with it; then `over`
+//            is emitted, and main.js brings the website back
 //
 // The sea is exactly what is on screen: world.bounds is the open rectangle and the
 // islands sit in its corners. Both change whenever the window does, so positions are
@@ -17,7 +18,7 @@ import { waveHeight } from './lib/stage.js';
 import { C, rng } from './lib/kit.js';
 import { createWhale } from './entities/whale.js';
 import { createSquid } from './entities/squid.js';
-import { createShip, createHarpoon } from './entities/ship.js';
+import { createShip, createRachel, createHarpoon } from './entities/ship.js';
 
 export const GOAL = 3;
 
@@ -33,6 +34,15 @@ const SHIP_HOLD_IDLE = 48;     // ... and much further off until the player star
 const SHIP_KEEL = 5;           // for collisions the ship is a line this long either side of her middle
 const SHIP_ROOM = { shore: 8, gap: 30 };
 const TOUCH = 4.4;             // whale and ship touch when he is this close to her keel line
+const RACHEL_SPEED = 14;       // she has a whole scene to play in a quarter of a minute
+const RACHEL_HOMEWARD = 17;    // she leaves a little faster than she came
+const RACHEL_GATHER = 5;       // how quickly she gets under way
+const RACHEL_BRAKE = 4.5;      // ... and slows down
+const RACHEL_BESIDE = 5.6;     // how far from the coffin she stops
+const RACHEL_ARRIVES = 11.2;   // seconds after the ram, if she can make it by then; the coffin is up at 9
+const RACHEL_TAKES = 0.8;      // seconds alongside before the coffin is hoisted
+const RACHEL_STAYS = 2;        // ... and before she leaves
+const RACHEL_BERTH = 8;        // the drifting whale keeps this far off her course and the coffin
 const HARPOON_RANGE = 38;
 const HARPOON_EVERY = 5;       // seconds between throws
 const HARPOON_GRACE = 5;       // ... and before the first one
@@ -150,6 +160,14 @@ export function createPlay(world, events = {}) {
     scene.add(shipModel.group);
     const ship = { x: 0, z: 0, heading: Math.PI / 2, speed: 0, turn: 0, cooldown: HARPOON_GRACE, afloat: true, arriving: false };
     const shipState = { speed: 0, turn: 0 };
+
+    // --- the Rachel ----------------------------------------------------------
+    // stage: away (not in the scene) -> coming -> beside -> leaving -> away
+    const rachelModel = createRachel();
+    rachelModel.group.visible = false;
+    scene.add(rachelModel.group);
+    const rachel = { x: 0, z: 0, heading: 0, speed: 0, turn: 0, stage: 'away', wait: 0, along: 0, beside: 0 };
+    const rachelState = { speed: 0, turn: 0 };
 
     // --- harpoons ------------------------------------------------------------
     const harpoons = [0, 1, 2].map(() => {
@@ -289,6 +307,8 @@ export function createPlay(world, events = {}) {
         whale.boost = 0;
         whale.kx = whale.kz = 0;
         steered = false;
+        rachel.stage = 'away';
+        rachelModel.group.visible = false;
         setEaten(0);
     }
 
@@ -298,14 +318,6 @@ export function createPlay(world, events = {}) {
         clearRound();
         ship.cooldown = HARPOON_GRACE; // a little grace before the first harpoon
         phase = 'hunting';
-    }
-    function again() {
-        refloatShip();
-        clearRound();
-        phase = 'hunting';
-    }
-    function roam() {
-        phase = 'roam';
     }
     function idle() {
         if (!ship.afloat) refloatShip();
@@ -318,7 +330,6 @@ export function createPlay(world, events = {}) {
     }
 
     // --- the whale -------------------------------------------------------------
-    const ADRIFT = { x: 0, z: 0, throttle: 0, spout: false }; // while the ending card is up
     const pilot = { x: 0, z: 0, throttle: 0, spout: false };
 
     // The idle whale swims a figure-of-eight, as large as fits between the islands:
@@ -542,15 +553,18 @@ export function createPlay(world, events = {}) {
             ship.cooldown = HARPOON_EVERY;
         }
 
-        // wake
+        leaveWake(ship, dt);
+    }
+
+    // (the two ships are never under way at the same time, so they share a timer)
+    function leaveWake(vessel, dt) {
         shipWakeTimer -= dt;
-        if (shipWakeTimer <= 0 && ship.speed > 2) {
-            shipWakeTimer = 0.28;
-            const bx = ship.x - Math.sin(ship.heading) * 7, bz = ship.z - Math.cos(ship.heading) * 7;
-            const px = Math.cos(ship.heading), pz = -Math.sin(ship.heading);
-            foam.emit(bx + px * 1.2, bz + pz * 1.2, px * 0.9, pz * 0.9, 1.5, 2.6);
-            foam.emit(bx - px * 1.2, bz - pz * 1.2, -px * 0.9, -pz * 0.9, 1.5, 2.6);
-        }
+        if (shipWakeTimer > 0 || vessel.speed <= 2) return;
+        shipWakeTimer = 0.28;
+        const bx = vessel.x - Math.sin(vessel.heading) * 7, bz = vessel.z - Math.cos(vessel.heading) * 7;
+        const px = Math.cos(vessel.heading), pz = -Math.sin(vessel.heading);
+        foam.emit(bx + px * 1.2, bz + pz * 1.2, px * 0.9, pz * 0.9, 1.5, 2.6);
+        foam.emit(bx - px * 1.2, bz - pz * 1.2, -px * 0.9, -pz * 0.9, 1.5, 2.6);
     }
 
     // is the water between ship and whale free of islands?
@@ -634,42 +648,46 @@ export function createPlay(world, events = {}) {
     // --- whale meets ship ------------------------------------------------------------
     const gap = { x: 0, z: 0, d: 0 };
 
-    // the shortest way from the ship's keel to a point (gap.x, gap.z is a unit vector)
-    function gapFromShip(px, pz) {
-        const fx = Math.sin(ship.heading), fz = Math.cos(ship.heading);
-        const k = clamp((px - ship.x) * fx + (pz - ship.z) * fz, -SHIP_KEEL, SHIP_KEEL);
-        const dx = px - (ship.x + fx * k), dz = pz - (ship.z + fz * k);
+    // the shortest way from a ship's keel to a point (gap.x, gap.z is a unit vector)
+    function gapFrom(vessel, px, pz) {
+        const fx = Math.sin(vessel.heading), fz = Math.cos(vessel.heading);
+        const k = clamp((px - vessel.x) * fx + (pz - vessel.z) * fz, -SHIP_KEEL, SHIP_KEEL);
+        const dx = px - (vessel.x + fx * k), dz = pz - (vessel.z + fz * k);
         gap.d = Math.hypot(dx, dz);
         gap.x = gap.d > 1e-3 ? dx / gap.d : fz;
         gap.z = gap.d > 1e-3 ? dz / gap.d : -fx;
         return gap.d;
     }
 
-    function meetShip() {
+    // Keep the whale out of a ship. Returns how hard he is swimming at her, or -1 if
+    // they are not touching.
+    function bounceOff(vessel) {
         const fx = Math.sin(whale.heading), fz = Math.cos(whale.heading);
         // his head usually gets there first, but he can be caught broadside too
-        const dHead = gapFromShip(whale.x + fx * WHALE_HEAD, whale.z + fz * WHALE_HEAD);
-        if (gapFromShip(whale.x, whale.z) > dHead) gapFromShip(whale.x + fx * WHALE_HEAD, whale.z + fz * WHALE_HEAD);
-        if (gap.d > TOUCH) return;
+        const dHead = gapFrom(vessel, whale.x + fx * WHALE_HEAD, whale.z + fz * WHALE_HEAD);
+        if (gapFrom(vessel, whale.x, whale.z) > dHead) gapFrom(vessel, whale.x + fx * WHALE_HEAD, whale.z + fz * WHALE_HEAD);
+        if (gap.d > TOUCH) return -1;
 
         // she is solid, and he bounces off
         whale.x += gap.x * (TOUCH - gap.d);
         whale.z += gap.z * (TOUCH - gap.d);
-        const push = -(fx * gap.x + fz * gap.z) * whale.speed; // how hard he is swimming at her
+        const push = -(fx * gap.x + fz * gap.z) * whale.speed;
         const closing = -((fx * whale.speed + whale.kx) * gap.x + (fz * whale.speed + whale.kz) * gap.z);
         if (closing > 1) {
             whale.speed *= 0.25;
             whale.kx = gap.x * 12;
             whale.kz = gap.z * 12;
         }
+        return Math.max(0, push);
+    }
 
+    function meetShip() {
+        const push = bounceOff(ship);
         // it only counts if he meant it, not if she drifts into him while he rests
         if (push < 3) return;
         if (phase === 'powered') {
             phase = 'sinking';
-            ship.afloat = false;
-            ship.speed = 0;
-            shipModel.sink();
+            sinkShip();
             foam.burst(ship.x, ship.z, 12, 4.5, 2.2);
             whaleModel.spout();
             emitEvent('ram');
@@ -679,13 +697,210 @@ export function createPlay(world, events = {}) {
         }
     }
 
+    function sinkShip() {
+        ship.afloat = false;
+        ship.speed = 0;
+        shipModel.sink();
+        sendRachel();
+    }
+
+    // --- the Rachel --------------------------------------------------------------------
+    // Her course is two smooth curves, plotted before she appears: from beyond the edge of
+    // the screen to a spot beside the coffin, and from there out again.
+    const LEG = 48;
+    const newLeg = () => ({
+        x: new Float32Array(LEG + 1), z: new Float32Array(LEG + 1), heading: new Float32Array(LEG + 1),
+        at: new Float32Array(LEG + 1), // distance from the start
+        steps: LEG, length: 0,
+    });
+    const legIn = newLeg(), legOut = newLeg(), legs = [legIn, legOut];
+
+    // from (x0, z0) heading (hx0, hz0) to (x1, z1) heading (hx1, hz1)
+    function plotLeg(leg, steps, x0, z0, hx0, hz0, x1, z1, hx1, hz1) {
+        const span = Math.hypot(x1 - x0, z1 - z0);
+        leg.steps = steps;
+        leg.length = 0;
+        for (let i = 0; i <= steps; i++) {
+            const u = i / steps, u2 = u * u, u3 = u2 * u;
+            const a = 2 * u3 - 3 * u2 + 1, b = (u3 - 2 * u2 + u) * span, c = (u3 - u2) * span;
+            leg.x[i] = a * x0 + b * hx0 + (1 - a) * x1 + c * hx1;
+            leg.z[i] = a * z0 + b * hz0 + (1 - a) * z1 + c * hz1;
+            const da = 6 * (u2 - u), db = (3 * u2 - 4 * u + 1) * span, dc = (3 * u2 - 2 * u) * span;
+            leg.heading[i] = Math.atan2(da * (x0 - x1) + db * hx0 + dc * hx1, da * (z0 - z1) + db * hz0 + dc * hz1);
+            if (i > 0) leg.length += Math.hypot(leg.x[i] - leg.x[i - 1], leg.z[i] - leg.z[i - 1]);
+            leg.at[i] = leg.length;
+        }
+    }
+
+    // what is wrong with a leg: running close to islands, or behind the closing quote
+    function legTrouble(leg) {
+        const quoteTop = bounds.maxZ - (bounds.maxZ - bounds.minZ) * 0.27;
+        let trouble = 0;
+        for (let i = 0; i <= leg.steps; i++) {
+            for (const island of islands) {
+                const short = Math.max(0, island.radius + SHIP_ROOM.shore - fromIsland(island, leg.x[i], leg.z[i], SHIP_ROOM).d);
+                trouble += short * (5 + short);
+            }
+            if (leg.z[i] > quoteTop && Math.abs(leg.x[i]) < 55) trouble += leg.length / leg.steps;
+        }
+        return trouble;
+    }
+
+    // Points beyond the edge of the screen, eight to a side, far enough out to hide hull
+    // and sails (which reach up the screen from below).
+    const GATES = 32;
+    function gate(i, out) {
+        const side = i >> 3, k = ((i % 8) + 0.5) / 8;
+        const x = bounds.minX + k * (bounds.maxX - bounds.minX), z = bounds.minZ + k * (bounds.maxZ - bounds.minZ);
+        out.x = side === 0 ? bounds.minX - 19 : side === 1 ? bounds.maxX + 19 : x;
+        out.z = side === 2 ? bounds.minZ - 21 : side === 3 ? bounds.maxZ + 30 : z;
+        return out;
+    }
+
+    // Try every way in with every way out and keep the best. There is always a best one,
+    // however awkward the spot.
+    function plotCourse() {
+        const from = { x: 0, z: 0 }, to = { x: 0, z: 0 };
+        let best = Infinity, bestIn = 0, bestOut = 0, bestSide = 1;
+        const plot = (i, j, side, steps) => {
+            gate(i, from);
+            gate(j, to);
+            const dIn = Math.hypot(ship.x - from.x, ship.z - from.z), dOut = Math.hypot(to.x - ship.x, to.z - ship.z);
+            const ix = (ship.x - from.x) / dIn, iz = (ship.z - from.z) / dIn;
+            const ox = (to.x - ship.x) / dOut, oz = (to.z - ship.z) / dOut;
+            const bend = Math.acos(clamp(ix * ox + iz * oz, -1, 1));
+            if (bend > 2.2) return Infinity;
+            let hx = ix + ox, hz = iz + oz;
+            const h = Math.hypot(hx, hz);
+            hx /= h;
+            hz /= h;
+            const px = side * hz * RACHEL_BESIDE, pz = -side * hx * RACHEL_BESIDE; // from the coffin to her
+            let cost = dIn + 2.2 * dOut + 60 * bend * bend;
+            cost += Math.max(0, dIn - 125) * 1.5; // from further off she would keep everyone waiting
+            cost += Math.max(0, pz + 1) * 14; // from the near side her sails would hide the coffin
+            cost += Math.max(0, RACHEL_BERTH - Math.hypot(ship.x + px - whale.x, ship.z + pz - whale.z)) * 8;
+            if (cost >= best && steps < LEG) return Infinity;
+            plotLeg(legIn, steps, from.x, from.z, ix, iz, ship.x + px, ship.z + pz, hx, hz);
+            plotLeg(legOut, steps, ship.x + px, ship.z + pz, hx, hz, to.x, to.z, ox, oz);
+            return cost + legTrouble(legIn) + legTrouble(legOut);
+        };
+        for (let i = 0; i < GATES; i++) {
+            for (let j = 0; j < GATES; j++) {
+                for (let side = -1; side <= 1; side += 2) {
+                    const cost = plot(i, j, side, 16);
+                    if (cost >= best) continue;
+                    best = cost;
+                    bestIn = i; bestOut = j; bestSide = side;
+                }
+            }
+        }
+        plot(bestIn, bestOut, bestSide, LEG);
+    }
+
+    function sendRachel() {
+        plotCourse();
+        rachel.stage = 'coming';
+        rachel.speed = RACHEL_SPEED;
+        rachel.turn = 0;
+        rachel.along = 0;
+        rachel.beside = 0;
+        // the last term is what slowing down costs her
+        rachel.wait = Math.max(0, RACHEL_ARRIVES - legIn.length / RACHEL_SPEED - RACHEL_SPEED / (2 * RACHEL_BRAKE));
+        followLeg(legIn, 0);
+    }
+
+    // put her where she should be, `along` units down a leg
+    function followLeg(leg, dt) {
+        let i = 1;
+        while (i < leg.steps && leg.at[i] < rachel.along) i++;
+        const k = clamp((rachel.along - leg.at[i - 1]) / (leg.at[i] - leg.at[i - 1]), 0, 1);
+        const before = rachel.heading;
+        rachel.x = leg.x[i - 1] + (leg.x[i] - leg.x[i - 1]) * k;
+        rachel.z = leg.z[i - 1] + (leg.z[i] - leg.z[i - 1]) * k;
+        rachel.heading = leg.heading[i - 1] + wrap(leg.heading[i] - leg.heading[i - 1]) * k;
+        const turning = dt > 0 ? clamp(wrap(rachel.heading - before) / (SHIP_TURN * dt), -1, 1) : 0;
+        rachel.turn += (turning - rachel.turn) * ease(2, dt);
+    }
+
+    function moveRachel(dt, t) {
+        if (rachel.stage === 'away') return;
+        if (rachel.wait > 0) {
+            rachel.wait -= dt;
+            return;
+        }
+        if (rachel.stage === 'coming') {
+            const left = Math.max(0, legIn.length - rachel.along);
+            rachel.speed = Math.min(RACHEL_SPEED, Math.sqrt(2 * RACHEL_BRAKE * left) + 0.2);
+            rachel.along += rachel.speed * dt;
+            if (rachel.along >= legIn.length) {
+                rachel.along = legIn.length;
+                rachel.speed = 0;
+                rachel.stage = 'beside';
+            }
+            followLeg(legIn, dt);
+        } else if (rachel.stage === 'beside') {
+            if (phase === 'won' && shipModel.coffinUp) rachel.beside += dt;
+            if (rachel.beside > RACHEL_TAKES) shipModel.takeCoffin();
+            if (rachel.beside > RACHEL_STAYS) {
+                rachel.stage = 'leaving';
+                rachel.along = 0;
+            }
+            followLeg(legIn, dt);
+        } else {
+            rachel.speed = Math.min(RACHEL_HOMEWARD, rachel.speed + RACHEL_GATHER * dt);
+            rachel.along += rachel.speed * dt;
+            followLeg(legOut, dt);
+        }
+        leaveWake(rachel, dt);
+        bounceOff(rachel);
+
+        const g = rachelModel.group;
+        g.visible = true;
+        g.position.set(rachel.x, waveHeight(rachel.x, rachel.z, t) * 0.45, rachel.z);
+        g.rotation.y = rachel.heading;
+        rachelState.speed = Math.min(1, rachel.speed / RACHEL_SPEED);
+        rachelState.turn = rachel.turn;
+        rachelModel.update(dt, t, rachelState);
+
+        if (rachel.stage === 'leaving' && rachel.along >= legOut.length) {
+            rachel.stage = 'away';
+            g.visible = false;
+            emitEvent('over');
+        }
+    }
+
+    // While the closing quote is up the whale just drifts, except that he swims clear of
+    // the coffin and of the water the Rachel has yet to cross.
+    const drifting = { x: 0, z: 0, throttle: 0, spout: false };
+    function drift() {
+        drifting.throttle = 0;
+        if (rachel.stage === 'away') return drifting;
+        let nearest = Infinity;
+        for (const leg of legs) {
+            if (leg === legIn && rachel.stage === 'leaving') continue;
+            const passed = (leg === legIn) === (rachel.stage !== 'leaving') && rachel.stage !== 'beside' ? rachel.along : 0;
+            for (let i = 0; i <= leg.steps; i++) {
+                if (leg.at[i] < passed) continue;
+                const dx = whale.x - leg.x[i], dz = whale.z - leg.z[i], d = Math.hypot(dx, dz);
+                if (d >= nearest) continue;
+                nearest = d;
+                // straight away from her course, or off to one side if he is right on it
+                drifting.x = d > 0.5 ? dx : Math.cos(leg.heading[i]);
+                drifting.z = d > 0.5 ? dz : -Math.sin(leg.heading[i]);
+            }
+        }
+        const coffin = rachel.stage === 'leaving' ? Infinity : Math.hypot(whale.x - ship.x, whale.z - ship.z);
+        if (Math.min(nearest, coffin) < RACHEL_BERTH) drifting.throttle = 0.45;
+        return drifting;
+    }
+
     // --- squid -------------------------------------------------------------------------
     const squidMayGo = (x, z) => openWater(x, z, SQUID_ROOM, 4);
 
     function moveSquid(dt, t) {
         const hx = whale.x + Math.sin(whale.heading) * WHALE_HEAD;
         const hz = whale.z + Math.cos(whale.heading) * WHALE_HEAD;
-        const hungry = phase === 'hunting' || phase === 'powered' || phase === 'roam';
+        const hungry = phase === 'hunting' || phase === 'powered';
 
         for (const squid of squids) {
             squid.timer += dt;
@@ -762,7 +977,6 @@ export function createPlay(world, events = {}) {
         if (first) cruisePoint(cruise.angle, whale);
         pullInside(whale, WHALE_ROOM);
 
-        // a sinking ship is left in peace
         if (first) {
             for (let tries = 0; tries < 200; tries++) {
                 ship.x = randomX();
@@ -774,6 +988,16 @@ export function createPlay(world, events = {}) {
         if (ship.afloat) {
             if (ship.arriving && !first) sendShipIn();
             else pullInside(ship, SHIP_ROOM);
+        } else {
+            // keep what is left of her in view, and give the Rachel a new course, as far
+            // from the coffin as she was on the old one
+            pullInside(ship, SHIP_ROOM);
+            if (rachel.stage !== 'away') {
+                const left = legIn.length - rachel.along;
+                plotCourse();
+                if (rachel.stage !== 'leaving') rachel.along = Math.max(0, legIn.length - left);
+                followLeg(rachel.stage === 'leaving' ? legOut : legIn, 0);
+            }
         }
 
         for (const squid of squids) {
@@ -793,8 +1017,8 @@ export function createPlay(world, events = {}) {
         bumpCooldown -= dt;
         edgeCooldown -= dt;
 
-        const steering = phase === 'ambient' ? autopilot(dt) : phase === 'won' ? ADRIFT : input;
-        if (phase !== 'ambient' && steering.throttle > 0) steered = true;
+        const steering = phase === 'ambient' ? autopilot(dt) : phase === 'won' ? drift() : input;
+        if (phase !== 'ambient' && phase !== 'won' && steering.throttle > 0) steered = true;
         moveWhale(dt, steering);
         if (steering.spout) whaleModel.spout();
 
@@ -811,6 +1035,7 @@ export function createPlay(world, events = {}) {
                 emitEvent('won');
             }
         }
+        moveRachel(dt, t);
         moveHarpoons(dt);
         moveSquid(dt, t);
 
@@ -841,7 +1066,7 @@ export function createPlay(world, events = {}) {
         shipModel.update(dt, t, shipState);
 
         // which island, if any, are we visiting?
-        // (the ending card has the stage to itself)
+        // (the closing quote has the stage to itself)
         let near = null;
         if (phase !== 'ambient' && phase !== 'won') {
             for (const island of islands) {
@@ -859,13 +1084,12 @@ export function createPlay(world, events = {}) {
     return {
         whale,
         ship,
+        rachel,
         squids,
         get phase() { return phase; },
         get eaten() { return eaten; },
         relayout,
         begin,
-        again,
-        roam,
         idle,
         update,
         // used by game/dev/debug.js only
@@ -879,11 +1103,13 @@ export function createPlay(world, events = {}) {
             },
             throwHarpoon,
             harpoons,
+            get coffin() { return shipModel.coffin; },
             whaleFits: (x, z) => openWater(x, z, WHALE_ROOM),
             listen(fn) { listener = fn; },
             win() {
-                ship.afloat = false;
-                shipModel.sink();
+                if (!ship.afloat) return;
+                pullInside(ship, SHIP_ROOM); // she may still be arriving
+                sinkShip();
                 phase = 'won';
                 emitEvent('won');
             },

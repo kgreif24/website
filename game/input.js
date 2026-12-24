@@ -20,7 +20,6 @@ export function createInput(canvas, camera, whale) {
     let pointerDown = false;
     let pointerX = 0, pointerY = 0;
     let spout = false;
-    let touched = false; // has the player steered at all yet?
 
     function release() {
         held.clear();
@@ -29,11 +28,10 @@ export function createInput(canvas, camera, whale) {
 
     window.addEventListener('keydown', (e) => {
         if (!enabled || e.metaKey || e.ctrlKey || e.altKey) return;
-        // leave keys alone while a button (start, play again...) has the focus
+        // leave Space to a button that has the focus
         const onButton = document.activeElement && document.activeElement.tagName === 'BUTTON';
         if (KEYS[e.code]) {
             held.add(KEYS[e.code]);
-            touched = true;
             e.preventDefault();
         } else if (e.code === 'Space' && !onButton) {
             if (!e.repeat) spout = true;
@@ -52,7 +50,6 @@ export function createInput(canvas, camera, whale) {
     canvas.addEventListener('pointerdown', (e) => {
         if (!enabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
         pointerDown = true;
-        touched = true;
         track(e);
         canvas.setPointerCapture(e.pointerId);
         e.preventDefault();
@@ -102,9 +99,7 @@ export function createInput(canvas, camera, whale) {
         read,
         enable(on) {
             enabled = on;
-            touched = false;
             release();
         },
-        get touched() { return touched; },
     };
 }
