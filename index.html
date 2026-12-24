@@ -2,16 +2,22 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Kevin Greif</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="game/game.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Source+Sans+3:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <!-- The sea behind the page is a small three.js scene; see game/README.md -->
+    <script type="importmap">{ "imports": { "three": "./game/vendor/three/three.module.js" } }</script>
+    <script type="module" src="game/boot.js"></script>
 </head>
 <body>
     <div class="background-pattern"></div>
-    
+    <canvas id="sea" class="sea" aria-hidden="true" tabindex="-1"></canvas>
+    <div class="sea-scrim"></div>
+
     <header class="site-header">
         <h1 class="name">Kevin Greif</h1>
         <p class="headline">Research Associate in AI for Fundamental Physics &middot; Stanford University / SLAC</p>
@@ -27,7 +33,6 @@
         <nav class="tab-navigation">
             <button class="tab-button active" data-tab="bio">Bio</button>
             <button class="tab-button" data-tab="publications">Publications</button>
-            <button class="tab-button" data-tab="etc">Etc</button>
         </nav>
 
         <div class="content-card">
@@ -207,45 +212,26 @@
                     </div>
                 </article>
             </section>
-
-            <!-- Etc Page -->
-            <section id="etc" class="tab-content">
-                <h2>Etc</h2>
-                
-                <div class="etc-section">
-                    <h3>📚 Recommended 🎵</h3>
-                    <ul>
-                        <li>Moby Dick by Herman Melville - on the natural sciences and unhealthy obsessions</li>
-                        <li>Orlando by Virginia Woolf - everything great fiction should be and then some</li>
-                        <li>Gilead by Marilynne Robinson - the rare book that makes you a better person for reading it</li>
-                        <li>God, Human, Animal, Machine by Meghan O'Gieblyn - required reading for when AI takes your job</li>
-                        <li>Any music linearly interpolated between Bruce Springsteen and JPEGMAFIA, with extra density around Rosalía</li>
-                    </ul>
-                </div>
-
-                <div class="etc-section">
-                    <h3>📕 Overrated 🔥</h3>
-                    <ul>
-                        <li>On the Road by Jack Kerouac - never been a fan of road trips</li>
-                        <li>Madame Bovary by Gustave Flaubert - just read Anna Karenina instead</li>
-                        <li>The Beatles - we as a society need to get over it</li>
-                    </ul>
-                </div>
-
-                <div class="etc-section">
-                    <h3>🏂 Favorite Snowboarding Lines</h3>
-                    <ul>
-                        <li>Col des Mines - Verbier, Switzerland</li>
-                        <li>Mont Valon Red - Meribel, France</li>
-                        <li>Glades below Checrouit - Courmayeur, Italy</li>
-                        <li>Right from top of Eigernordwand - Grindelwald, Switzerland</li>
-                    </ul>
-                </div>
-            </section>
         </div>
     </main>
 
     <footer class="site-footer">
+        <!-- Shown by game/boot.js once the sea has loaded. Click it to play. -->
+        <button class="whale-button" id="whale-button" type="button" hidden aria-label="Play the white whale game">
+            <svg viewBox="0 0 132 74" aria-hidden="true" focusable="false">
+                <g class="whale-spout" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                    <path d="M23 19C22.5 12 19 7.5 12.5 7.5C9.5 7.5 7.5 9.5 7.8 12"/>
+                    <path d="M25.5 19C26 11.5 30 6.5 36.5 6.5C39.5 6.5 41.5 8.5 41.2 11"/>
+                    <path d="M24.2 13V5"/>
+                </g>
+                <path class="whale-shade" d="M50 52C52 59.5 57 64.5 64 66C66 66.4 66.8 64.6 65.6 63.2C62.6 59.8 61.6 56 62.4 51Z"/>
+                <path fill="currentColor" d="M10 33C10 27 13.5 24.2 20 24C38 22.8 55 23.2 68 26C72 26.8 74.4 25.4 77 27C79.6 28.7 82 30 85.5 31.4C94 34.8 101.5 34.8 107 31.4C107.6 25.4 111.4 19.4 119 15.6C121 14.6 122.8 16 122.2 18.2C121 22.6 119.6 26 117.4 29.4C121.4 28.6 125.6 29.6 129.4 32.4C131 33.6 130.4 35.8 128.4 36C121 36.8 115 39 109.6 42.4C100 49.6 88 55 73 56.6C57 58.2 44 56.4 36.5 51.6C31.5 51.8 26 51.8 21.5 51.4C18 51 16.8 48.6 18.4 46.8C13 46.4 10 43.6 10 39Z"/>
+                <path class="whale-shade" d="M37 51.8C50 54.6 70 53.4 86 48.4C94 45.8 101 42.4 107.4 38.6C107 41.4 108.4 42.4 109.6 42.4C100 49.6 88 55 73 56.6C57 58.2 44 56.4 37 51.8Z"/>
+                <path class="whale-line" d="M18.4 46.9C26 47.6 33 47 39.5 44.4"/>
+                <circle class="whale-eye" cx="43" cy="40.6" r="1.7"/>
+            </svg>
+            <span class="whale-caption" aria-hidden="true">Thar she blows!</span>
+        </button>
         <p>&copy; 2026 Kevin Greif</p>
     </footer>
 
