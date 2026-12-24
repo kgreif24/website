@@ -35,7 +35,7 @@ export const ISLANDS = [
         card: {
             kicker: '2016 – 2020',
             title: 'University of Notre Dame',
-            body: 'B.S. in Physics and the Program of Liberal Studies, Notre Dame’s great-books major. I started building neural networks for particle physics here in 2018.',
+            body: 'Where it all started. I went to Notre Dame for my B.S. in Physics and the Program of Liberal Studies, which is a great-books focused humanities major. I started building neural networks for particle physics here in 2018. My first neural network was written in theano!',
         },
     },
     {
@@ -46,7 +46,7 @@ export const ISLANDS = [
         card: {
             kicker: '2020 – 2026',
             title: 'University of California, Irvine',
-            body: 'Ph.D. in Physics. My thesis was on unfolding, the art of undoing a particle detector’s distortions: I built new methods for it with generative models, and used another to make the highest-dimensional cross section measurement in physics. Zot!',
+            body: 'I did my Ph.D. at UC Irvine. My thesis focused on unfolding, or removing distortions from particle physics data. I built new unfolding methods based on generative models, and used AI unfolding to produce the highest dimensional cross section measurement in particle physics history.',
         },
     },
     {
@@ -57,7 +57,7 @@ export const ISLANDS = [
         card: {
             kicker: '2026 – present',
             title: 'Stanford University & SLAC',
-            body: 'Research Associate in AI for Fundamental Physics. I build foundation models for particle and nuclear physics data, as part of the DOE Genesis Mission.',
+            body: "I'm currently a Research Associate in AI for Fundamental Physics at Stanford and SLAC. I build foundation models for particle and nuclear physics data, as part of the DOE Genesis Mission.",
         },
     },
     {
@@ -68,7 +68,7 @@ export const ISLANDS = [
         card: {
             kicker: 'Off the clock',
             title: 'The Alps',
-            body: 'I’m based at CERN in Geneva, which leaves the mountains dangerously close. Favorite snowboarding lines:',
+            body: 'I’m based at CERN in Geneva, so on winter weekends you can find me snowboarding in the Alps. Some of my all-time favorite snowboarding lines:',
             list: [
                 'Col des Mines — Verbier, Switzerland',
                 'Mont Valon Red — Méribel, France',
