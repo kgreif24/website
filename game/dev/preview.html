@@ -9,7 +9,7 @@
     m       module path relative to game/            (required)
     fn      exported factory to call                 (default: create)
     t       simulate this many seconds, then freeze  (default: run live)
-    az, el  camera azimuth / elevation in degrees    (default: 0 / 40, the in-game view)
+    az, el  camera azimuth / elevation in degrees    (default: 0 / 45, the direction the game looks from)
     dist    camera distance                          (default: fitted to the model)
     ty      height the camera looks at               (default: fitted to the model)
     state   JSON passed as the 3rd argument of update(dt, t, state)
@@ -83,7 +83,7 @@ try {
     const centre = bounds.getCenter(new THREE.Vector3());
     const reach = Math.max(model.radius ? model.radius * 2.2 : Math.max(size.x, size.z), size.y * 1.3, 4);
     let az = num('az', 0) * Math.PI / 180;
-    let el = num('el', 40) * Math.PI / 180;
+    let el = num('el', 45) * Math.PI / 180;
     let dist = num('dist', reach * 1.5 + 8);
     const target = new THREE.Vector3(0, num('ty', Math.max(0, centre.y * 0.6)), 0);
 

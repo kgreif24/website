@@ -1,21 +1,17 @@
 // The sea behind the website, and the game that hides in it.
 //
-// Two modes share one scene:
-//   ambient  the page is showing; the sea is its background, seen from high up,
-//            drawn at a gentle 30 frames a second
-//   playing  the page content is hidden and the camera follows the whale
+// There is one scene and one fixed view of it. While the page is showing, that
+// view is the page's background (drawn at a gentle 30 frames a second, with the
+// whale idling about on its own). Clicking the whale button hides the page
+// content and hands the whale to the visitor; the picture itself does not move.
 
 import * as THREE from 'three';
-import { createWorld } from './world.js';
+import { createWorld, VIEW } from './world.js';
 import { createPlay, GOAL } from './play.js';
 import { createHud } from './hud.js';
 import { createInput } from './input.js';
 
-const DEG = Math.PI / 180;
-const AMBIENT = { x: 0, z: 10, el: 60 * DEG, dist: 180 };
-const PLAY = { el: 40 * DEG, dist: 92, ahead: 6 };
-
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+const CAMERA_DISTANCE = 420; // how far back the camera stands; it only has to clear the tallest peak
 
 export function startGame({ canvas, button, enterNow = false }) {
     const stillness = matchMedia('(prefers-reduced-motion: reduce)');
@@ -24,12 +20,17 @@ export function startGame({ canvas, button, enterNow = false }) {
     renderer.shadowMap.enabled = true;
 
     const world = createWorld();
-    const camera = new THREE.PerspectiveCamera(40, 1, 1, 1200);
+
+    // An orthographic camera: a tilted map, with no perspective. Everything
+    // keeps its size wherever it is, and the view is an exact rectangle of sea.
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 10, CAMERA_DISTANCE * 2.2);
+    const eye = new THREE.Vector3(0, Math.sin(VIEW.elevation), Math.cos(VIEW.elevation)).multiplyScalar(CAMERA_DISTANCE);
+    camera.position.copy(eye);
+    camera.lookAt(0, 0, 0);
 
     let playing = false;
-    let settle = 10;         // seconds since the last mode change
     let t = 0;               // world time
-    let dirty = true;        // ambient + reduced motion: redraw only when needed
+    let dirty = true;        // reduced motion: redraw the still background only when needed
     let quality = 2;         // 2 = full, 1 = lower resolution, 0 = no shadows either
     let slowFor = 0;
     let shake = 0;
@@ -75,48 +76,21 @@ export function startGame({ canvas, button, enterNow = false }) {
 
     const input = createInput(canvas, camera, play.whale);
 
-    // --- camera: eases between "high above the middle of the map" and "following the whale"
-    const rig = { x: AMBIENT.x, z: AMBIENT.z, el: AMBIENT.el, dist: AMBIENT.dist };
-
-    function playDistance() {
-        // pull back on tall, narrow screens so there is still some sea either side
-        return PLAY.dist * (camera.aspect < 1.25 ? Math.pow(1.25 / camera.aspect, 0.45) : 1);
-    }
-
-    function moveCamera(dt) {
-        let gx = AMBIENT.x, gz = AMBIENT.z, gel = AMBIENT.el, gdist = AMBIENT.dist;
-        if (playing) {
-            const w = play.whale;
-            const lead = PLAY.ahead * Math.min(1, w.speed / 12);
-            gx = w.x + Math.sin(w.heading) * lead;
-            gz = w.z + Math.cos(w.heading) * lead - 4;
-            gel = PLAY.el;
-            gdist = playDistance();
-        }
-        settle += dt;
-        const snap = dt === 0 && settle > 9 ? 1 : 0; // first frame: start in place
-        const follow = snap || ease(1.3 + 2.7 * Math.min(1, settle / 2.5), dt);
-        const swing = snap || ease(1.7, dt);
-        rig.x += (gx - rig.x) * follow;
-        rig.z += (gz - rig.z) * follow;
-        rig.el += (gel - rig.el) * swing;
-        rig.dist += (gdist - rig.dist) * swing;
-
-        shake = Math.max(0, shake - dt * 1.4);
-        const jx = shake * shake * 1.6 * Math.sin(t * 61), jy = shake * shake * 1.1 * Math.sin(t * 47);
-
-        camera.position.set(rig.x + jx, rig.dist * Math.sin(rig.el) + jy, rig.z + rig.dist * Math.cos(rig.el));
-        camera.lookAt(rig.x + jx, 0, rig.z);
-    }
-
     // --- size + quality ---------------------------------------------------------------------
     function resize() {
         const width = window.innerWidth, height = window.innerHeight;
         const cap = quality === 2 ? (playing ? 2 : 1.5) : quality === 1 ? 1.25 : 1;
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
         renderer.setSize(width, height, false);
-        camera.aspect = width / height;
+
+        // lay the islands out for this shape of window, and frame exactly that
+        world.layout(width / height);
+        camera.left = -world.view.width / 2;
+        camera.right = world.view.width / 2;
+        camera.top = world.view.height / 2;
+        camera.bottom = -world.view.height / 2;
         camera.updateProjectionMatrix();
+        play.relayout();
         dirty = true;
     }
     window.addEventListener('resize', resize);
@@ -143,12 +117,15 @@ export function startGame({ canvas, button, enterNow = false }) {
         t += dt;
         play.update(dt, t, input.read());
         if (playing && input.touched) hud.showIntro(false);
-        moveCamera(dt);
-        world.update(dt, t, rig.x, rig.z);
+        world.update(dt, t);
+
+        // the only camera movement in the game: a shudder when the ship is rammed
+        shake = Math.max(0, shake - dt * 1.4);
+        const k = shake * shake;
+        camera.position.set(eye.x + k * 1.8 * Math.sin(t * 61), eye.y + k * 1.2 * Math.sin(t * 47), eye.z);
     }
 
     function draw() {
-        if (playing) hud.drawChart(play, world.islands);
         renderer.render(world.scene, camera);
     }
 
@@ -159,15 +136,14 @@ export function startGame({ canvas, button, enterNow = false }) {
         const elapsed = (now - last) / 1000;
         if (!playing) {
             if (elapsed < 1 / 31) return; // the background only needs ~30 frames a second
-            if (stillness.matches && !dirty && settle > 4) {
+            if (stillness.matches && !dirty) {
                 last = now; // reduced motion: a still sea behind the page
                 return;
             }
         }
         last = now;
-        const dt = Math.min(elapsed, 0.1);
         watchFrameRate(elapsed);
-        step(dt);
+        step(Math.min(elapsed, 0.1));
         draw();
         dirty = false;
         if (!ready) {
@@ -181,7 +157,6 @@ export function startGame({ canvas, button, enterNow = false }) {
     function enter() {
         if (playing) return;
         playing = true;
-        settle = 0;
         document.body.classList.add('is-playing');
         play.begin();
         hud.setPhase('hunting');
@@ -194,7 +169,6 @@ export function startGame({ canvas, button, enterNow = false }) {
     function exit() {
         if (!playing) return;
         playing = false;
-        settle = 0;
         document.body.classList.remove('is-playing');
         play.idle();
         hud.hide();
@@ -214,7 +188,7 @@ export function startGame({ canvas, button, enterNow = false }) {
     requestAnimationFrame(frame);
     if (enterNow || location.hash === '#play') enter();
 
-    const game = { enter, exit, step, draw, play, hud, world, camera, rig, get time() { return t; } };
+    const game = { enter, exit, step, draw, play, hud, world, camera, get time() { return t; } };
     // development only: script the game from the URL (see game/dev/debug.js)
     game.scripted = new URLSearchParams(location.search).has('debug')
         ? import('./dev/debug.js').then((dev) => dev.run(game))

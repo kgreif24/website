@@ -1,8 +1,10 @@
 # The white whale game
 
-A small 3D game that lives behind the website. The sea is the page background;
-clicking the white whale at the bottom of the page hides the content and hands
-you the whale. Eat three squid, then sink the ship that has been following you.
+A small 3D game that lives behind the website. The sea, with its four islands,
+is the page background, always seen from the same fixed point. Clicking the white
+whale at the bottom of the page lifts the content away and hands you the whale:
+eat three squid, then sink the ship that has been following you. The picture
+never scrolls; everything happens in that one view.
 
 Everything is plain ES modules loaded straight by the browser. There is no build
 step: GitHub Pages serves these files as they are, and all the work happens in
@@ -13,10 +15,10 @@ the visitor's browser.
     game/
       boot.js            loaded by index.html; starts main.js once the page is idle
       main.js            renderer, loop, camera, page <-> game switching
-      world.js           the sea, the islands and where they sit
+      world.js           the fixed view, the sea, the islands and where they sit
       play.js            game rules: whale, ship, squid, harpoons, ending
       input.js           keyboard and pointer steering
-      hud.js             on-screen text, island cards, the sea chart
+      hud.js             on-screen text and island cards
       game.css           styles for the sea canvas, the whale button and the on-screen text
       lib/kit.js         palette + low-poly building helpers (start here)
       lib/stage.js       lights and the sea surface
@@ -49,13 +51,18 @@ headless Chrome can photograph it:
 
 `dev/frame.html?w=390&h=844&debug=...` shows the site in a phone-sized frame.
 
+A headless screenshot is taken the moment the page finishes loading, which is
+before the site (without `debug`) has fetched the sea in its idle time. To see
+that real path, open the site in a normal browser.
+
 ## Conventions for models
 
 **Space.** `+Y` is up and `y = 0` is calm sea level; waves reach about `y = ±0.9`.
-The in-game camera sits to the south, looking from `+Z` towards `-Z`, about 40°
-above the horizon. So `+Z` is the *front* of an island (towards the viewer) and
-`+X` is screen-right. One unit is roughly one metre in a toy world: the whale is
-10 units long.
+The camera is fixed: it sits to the south, looking from `+Z` towards `-Z`, 45°
+above the horizon, with no perspective (see `VIEW` in `world.js`). So `+Z` is the
+*front* of an island (towards the viewer) and `+X` is screen-right. One unit is
+roughly one metre in a toy world: the whale is 10 units long, and the whole
+screen is about 260 units wide on a laptop.
 
 **Look.** Low-poly, flat-shaded, matte. Build from the helpers in `lib/kit.js`
 (`box`, `cyl`, `cone`, `ball`, `mat`, the `C` palette, `islandBase`, `pine`,
@@ -85,8 +92,13 @@ itself.
     }
 
 Put the tallest things near the middle of the island so they do not hide the
-water behind them. To add an island to the world, import it in `world.js` and
-give it a position and a card.
+water behind them.
+
+Each island sits in one corner of the screen. `world.js` lists them (`ISLANDS`)
+with their corner, their height and the text of their card, and `layout()` places
+them for the current window shape, so nothing in the game may assume an island's
+position. All four corners are taken: a fifth island needs a new slot in
+`layout()` as well as an entry in the list.
 
 ### Creatures and the ship: `game/entities/<name>.js`
 

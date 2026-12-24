@@ -15,24 +15,32 @@ export function createLights(scene, { shadows = true, shadowSpan = 110 } = {}) {
     scene.add(sky);
 
     const sun = new THREE.DirectionalLight(0xfff0d2, 2.3);
-    const offset = new THREE.Vector3(-70, 110, 55);
+    const offset = new THREE.Vector3(-70, 110, 55).multiplyScalar(2.2);
     sun.position.copy(offset);
     sun.castShadow = shadows;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -shadowSpan;
-    sun.shadow.camera.right = shadowSpan;
-    sun.shadow.camera.top = shadowSpan;
-    sun.shadow.camera.bottom = -shadowSpan;
-    sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 320;
+    sun.shadow.camera.near = 20;
+    sun.shadow.camera.far = 700;
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.35;
     scene.add(sun, sun.target);
 
+    // The shadows are drawn inside a square box around the point the sun aims at.
+    function cover(span) {
+        const box = sun.shadow.camera;
+        box.left = -span;
+        box.right = span;
+        box.top = span;
+        box.bottom = -span;
+        box.updateProjectionMatrix();
+    }
+    cover(shadowSpan);
+
     return {
         sky,
         sun,
-        // keep the shadow box centred on whatever the camera is looking at
+        cover,
+        // centre the shadow box on (x, z)
         follow(x, z) {
             sun.target.position.set(x, 0, z);
             sun.position.set(x + offset.x, offset.y, z + offset.z);
@@ -55,10 +63,11 @@ export function waveHeight(x, z, t) {
 const WAVE_MAX = 0.87; // the most waveHeight() can return
 
 // createWater({ size, cell }) -> { group, update(t, centreX, centreZ) }
-// A faceted, slightly see-through sheet that follows the camera. Every triangle
-// is its own flat facet with its own slowly shimmering tint, which is what makes
-// it read as a paper-craft sea rather than a smooth gradient. The waves are
-// anchored to the world, not to the sheet, so moving the sheet is invisible.
+// A faceted, slightly see-through sheet centred on (centreX, centreZ). Every
+// triangle is its own flat facet with its own slowly shimmering tint, which is
+// what makes it read as a paper-craft sea rather than a smooth gradient. The
+// waves are anchored to the world, not to the sheet, so moving the sheet is
+// invisible. (The game keeps it at the origin; the previewer does too.)
 export function createWater({ size = 440, cell = 5 } = {}) {
     const n = Math.round(size / cell);      // cells per side
     const side = n + 1;                     // grid points per side
@@ -176,7 +185,8 @@ export function createWater({ size = 440, cell = 5 } = {}) {
     return { group, sheet, update };
 }
 
-// A flat white ring of foam for a shoreline. Lies just above the calm sea level.
+// A flat ring of foam lying on the water, e.g. the ripple around a squid.
+// `outline(angle)` scales the radius, for rings that are not quite round.
 export function foamRing(radius, outline = () => 1, width = 1.6, sides = 48) {
     const positions = [];
     const ring = (a, r) => [Math.cos(a) * r * outline(a), 0, Math.sin(a) * r * outline(a)];

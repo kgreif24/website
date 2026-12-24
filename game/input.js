@@ -65,17 +65,17 @@ export function createInput(canvas, camera, whale) {
     }
 
     // where on the sea is the pointer?
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     function pointOnSea() {
         const rect = canvas.getBoundingClientRect();
-        point.set(
+        ndc.set(
             ((pointerX - rect.left) / rect.width) * 2 - 1,
             -((pointerY - rect.top) / rect.height) * 2 + 1,
-            0.5,
-        ).unproject(camera).sub(camera.position);
-        if (point.y >= -1e-4) return false; // pointing at the sky
-        const k = -camera.position.y / point.y;
-        point.multiplyScalar(k).add(camera.position);
-        return true;
+        );
+        ray.setFromCamera(ndc, camera);
+        return ray.ray.intersectPlane(sea, point) !== null;
     }
 
     function read() {

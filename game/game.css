@@ -54,12 +54,10 @@ body {
 .sea-ready .site-footer::before {
     content: '';
     position: absolute;
-    inset: 0 50% 0 50%;
-    width: min(34rem, 100%);
-    transform: translateX(-50%);
+    inset: 0;
     z-index: -1;
     pointer-events: none;
-    background: radial-gradient(closest-side, rgba(10, 61, 98, 0.72) 0%, rgba(10, 61, 98, 0.6) 45%, rgba(10, 61, 98, 0) 100%);
+    background: radial-gradient(18rem 62% at 50% 66%, rgba(10, 61, 98, 0.72) 0%, rgba(10, 61, 98, 0.62) 55%, rgba(10, 61, 98, 0) 100%);
 }
 
 .sea-ready .site-footer p {
@@ -185,7 +183,7 @@ body.is-playing {
 /* --- on-screen text while playing ------------------------------------------- */
 
 .game-hud {
-    --hud-gap: var(--space-lg);
+    --hud-gap: var(--space-md);
     --hud-top: max(var(--hud-gap), env(safe-area-inset-top));
     --hud-right: max(var(--hud-gap), env(safe-area-inset-right));
     --hud-bottom: max(var(--hud-gap), env(safe-area-inset-bottom));
@@ -224,14 +222,15 @@ body.is-playing {
 /* quest + squid counter, top left */
 .hud-quest {
     position: absolute;
+    transition: opacity var(--transition-normal), background var(--transition-normal);
     top: var(--hud-top);
     left: var(--hud-left);
     display: flex;
     align-items: center;
-    gap: var(--space-md);
+    gap: 0.6rem;
     box-sizing: border-box;
-    height: 44px;
-    padding: 0 var(--space-md) 0 var(--space-lg);
+    height: 40px;
+    padding: 0 0.8rem 0 var(--space-md);
     background: var(--pill);
     border-radius: 999px;
     color: var(--white);
@@ -242,7 +241,7 @@ body.is-playing {
     margin: 0;
     font-family: var(--font-serif);
     font-style: italic;
-    font-size: 1rem;
+    font-size: 0.95rem;
     line-height: 1;
     letter-spacing: 0.01em;
     white-space: nowrap;
@@ -318,9 +317,9 @@ body.is-playing {
     position: absolute;
     top: var(--hud-top);
     right: var(--hud-right);
-    height: 44px;
-    padding: 0 var(--space-lg);
-    font-size: 0.85rem;
+    height: 40px;
+    padding: 0 var(--space-md);
+    font-size: 0.78rem;
     font-weight: 600;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -349,7 +348,7 @@ body.is-playing {
 /* passing messages, top centre */
 .hud-toast {
     position: absolute;
-    top: calc(var(--hud-top) + 56px);
+    top: calc(var(--hud-top) + 54px);
     left: 50%;
     width: max-content;
     max-width: min(34rem, calc(100% - var(--hud-left) - var(--hud-right)));
@@ -375,21 +374,6 @@ body.is-playing {
 .hud-toast.is-open {
     opacity: 1;
     transform: translate(-50%, 0);
-}
-
-/* sea chart, bottom left */
-.hud-chart {
-    position: absolute;
-    left: var(--hud-left);
-    bottom: var(--hud-bottom);
-    width: 148px;
-    height: 148px;
-    border: 4px double var(--plate-rule);
-    border-radius: 50%;
-    background: var(--parchment);
-    box-shadow: var(--shadow-elevated);
-    box-sizing: content-box;
-    transition: opacity var(--transition-normal);
 }
 
 /* cards: mounted like the plate on the bio page */
@@ -463,17 +447,35 @@ body.is-playing {
     color: #6b5a44;
 }
 
-/* island card, bottom right */
+/* island card: centred, at the foot of the screen for a northern island and at
+   the top for a southern one, so it covers neither the island nor the whale */
 .hud-island {
-    right: var(--hud-right);
+    left: 50%;
     bottom: var(--hud-bottom);
-    width: min(25rem, calc(100% - 156px - var(--hud-left) - var(--hud-right) - var(--space-lg)));
-    transform: translateY(10px);
+    width: min(26rem, calc(100% - var(--hud-left) - var(--hud-right)));
+    padding: var(--space-md) var(--space-lg);
+    transform: translate(-50%, 10px);
+}
+
+.hud-island.is-top {
+    top: calc(var(--hud-top) + 54px);
+    bottom: auto;
+    transform: translate(-50%, -10px);
 }
 
 .hud-island.is-open {
-    transform: translateY(0);
+    transform: translate(-50%, 0);
     pointer-events: none; /* never in the way of steering */
+}
+
+.hud-island .hud-title {
+    font-size: 1.25rem;
+}
+
+.hud-island .hud-body,
+.hud-island .hud-list {
+    font-size: 0.94rem;
+    line-height: 1.45;
 }
 
 /* opening + ending cards, centred */
@@ -565,13 +567,9 @@ body.is-playing {
 /* --- small screens: phones held either way up ------------------------------------ */
 
 @media (max-width: 700px), (max-height: 500px) {
-    .game-hud {
-        --hud-gap: var(--space-md);
-    }
-
     .hud-quest {
-        padding-left: var(--space-md);
-        gap: var(--space-sm);
+        padding: 0 0.7rem 0 0.9rem;
+        gap: 0.4rem;
     }
 
     .hud-quest-text {
@@ -588,6 +586,7 @@ body.is-playing {
         display: grid;
         place-items: center;
         width: 44px;
+        height: 44px;
         padding: 0;
     }
 
@@ -609,13 +608,13 @@ body.is-playing {
         font-size: 0.92rem;
     }
 
-    .hud-chart {
-        width: 104px;
-        height: 104px;
-    }
-
     .hud-card {
         padding: var(--space-lg);
+    }
+
+    .hud-intro .hud-title,
+    .hud-ending .hud-title {
+        font-size: 1.55rem;
     }
 
     .hud-button {
@@ -647,45 +646,28 @@ body.is-playing {
     }
 }
 
-/* upright: the island card takes the whole foot of the screen, and the chart
-   steps aside for it, so the whale in the middle is never covered */
-@media (max-width: 700px) and (min-height: 501px) {
-    .hud-island {
-        left: var(--hud-left);
-        width: auto;
-    }
-
-    .has-island .hud-chart {
+/* no room around the opening and ending cards: the quest steps aside */
+@media (max-height: 600px) {
+    .has-card .hud-quest {
         opacity: 0;
     }
 }
 
-/* on its side: slim island card at the right; low, wide opening and ending cards */
+/* on its side: low, wide cards */
 @media (max-height: 500px) {
     .hud-island {
-        width: min(17.5rem, 36%);
+        width: min(28rem, 62%);
+        padding: 0.5rem var(--space-md);
+    }
+
+    .hud-island.is-top {
+        top: calc(var(--hud-top) + 48px);
     }
 
     .hud-island .hud-body,
     .hud-island .hud-list {
         font-size: 0.82rem;
         line-height: 1.35;
-    }
-
-    .has-card .hud-quest,
-    .has-card .hud-chart {
-        opacity: 0;
-    }
-
-    /* messages line up under the quest, clear of the island card */
-    .hud-toast {
-        left: var(--hud-left);
-        max-width: calc(60% - var(--hud-left) - var(--hud-right));
-        transform: translateY(-8px);
-    }
-
-    .hud-toast.is-open {
-        transform: none;
     }
 
     .hud-intro,
@@ -752,10 +734,6 @@ body.is-playing {
     .is-playing .container,
     .is-playing .site-footer,
     .hud-squid-icon.is-eaten {
-        transform: none;
-    }
-
-    .hud-island {
         transform: none;
     }
 }

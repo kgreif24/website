@@ -1,8 +1,6 @@
 // Everything drawn on top of the sea while playing: the quest and squid
-// counter, messages, island cards, the sea chart, and the opening/ending cards.
+// counter, messages, island cards, and the opening/ending cards.
 // Plain DOM, styled in game/game.css.
-
-import { WORLD_RADIUS } from './world.js';
 
 const SQUID_ICON = `
 <svg class="hud-squid-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -57,19 +55,7 @@ export function createHud({ goal, onExit, onAgain, onRoam, onStart }) {
     const toast = el('p', 'hud-toast');
     toast.setAttribute('role', 'status');
     let toastTimer = 0;
-
-    // --- sea chart ----------------------------------------------------------------
-    const chart = el('canvas', 'hud-chart');
-    chart.setAttribute('aria-hidden', 'true');
-    const ctx = chart.getContext('2d');
-    let size = 0;   // on screen, in CSS pixels (set in game.css)
-    let ratio = 1;
-    function sizeChart() {
-        size = chart.clientWidth;
-        ratio = Math.min(window.devicePixelRatio || 1, 3);
-        chart.width = chart.height = Math.round(size * ratio);
-    }
-    window.addEventListener('resize', () => { if (!root.hidden) sizeChart(); });
+    let endingFocus = 0;
 
     // --- island card ----------------------------------------------------------------
     const island = el('article', 'hud-card hud-island');
@@ -108,11 +94,13 @@ export function createHud({ goal, onExit, onAgain, onRoam, onStart }) {
     buttons.append(again, roam, leave);
     const quote = el('blockquote', 'hud-quote',
         '“…then all collapsed, and the great shroud of the sea rolled on as it rolled five thousand years ago.”');
+    const cite = el('p', 'hud-cite', 'Herman Melville, ');
+    cite.append(el('cite', '', 'Moby-Dick'));
     ending.append(
         el('p', 'hud-kicker', 'Finis'),
         el('h2', 'hud-title', 'The Pequod is sunk'),
         quote,
-        el('p', 'hud-cite', 'Herman Melville, Moby-Dick'),
+        cite,
         buttons,
     );
 
@@ -122,14 +110,13 @@ export function createHud({ goal, onExit, onAgain, onRoam, onStart }) {
         card.querySelector('.hud-title').id = id;
     }
 
-    root.append(quest, exit, toast, chart, island, intro, ending);
+    root.append(quest, exit, toast, island, intro, ending);
     document.body.appendChild(root);
 
     // ---------------------------------------------------------------------------------------
     function setOpen(node, open) {
         node.classList.toggle('is-open', open);
         node.inert = !open; // closed cards can be neither clicked, tabbed into nor read out
-        root.classList.toggle('has-island', island.classList.contains('is-open'));
         root.classList.toggle('has-card', [intro, ending].some((card) => card.classList.contains('is-open')));
     }
     for (const node of [island, intro, ending]) setOpen(node, false);
@@ -140,12 +127,20 @@ export function createHud({ goal, onExit, onAgain, onRoam, onStart }) {
     }
     setCount(0);
 
-    let hunted = false; // is the ship the thing to swim for?
     function setPhase(phase) {
-        hunted = phase === 'powered';
         if (QUEST[phase]) questText.textContent = QUEST[phase];
         quest.classList.toggle('is-powered', phase === 'powered');
     }
+
+    // A southern island's card hangs at the top of the screen, where messages go:
+    // while it is there, messages appear below it, or at the foot of a short screen.
+    function placeToast() {
+        const under = island.classList.contains('is-open') && island.classList.contains('is-top');
+        const low = under && root.clientHeight <= 500;
+        toast.style.top = low ? 'auto' : under ? `${island.offsetTop + island.offsetHeight + 12}px` : '';
+        toast.style.bottom = low ? 'var(--hud-bottom)' : '';
+    }
+    window.addEventListener('resize', () => { if (!root.hidden) placeToast(); });
 
     function say(text, seconds = 3.2) {
         toast.textContent = text;
@@ -157,8 +152,11 @@ export function createHud({ goal, onExit, onAgain, onRoam, onStart }) {
     function showIsland(spec) {
         if (!spec) {
             setOpen(island, false);
+            placeToast();
             return;
         }
+        // at the far end of the screen from the island, never over it or the whale
+        island.classList.toggle('is-top', spec.corner === 'sw' || spec.corner === 'se');
         setOpen(island, true); // before the text changes, so that screen readers announce it
         const card = spec.card;
         islandKicker.textContent = card.kicker || '';
@@ -166,166 +164,13 @@ export function createHud({ goal, onExit, onAgain, onRoam, onStart }) {
         islandBody.textContent = card.body;
         islandList.replaceChildren(...(card.list || []).map((line) => el('li', '', line)));
         islandList.hidden = !card.list;
-    }
-
-    // --- the sea chart: north up, like the screen ---------------------------------------
-    // Marks are drawn around (0, 0), in CSS pixels at the full chart size.
-    const marks = {
-        dome() {
-            ctx.fillStyle = '#c8921a';
-            ctx.beginPath();
-            ctx.arc(0, 1, 4.5, Math.PI, 0);
-            ctx.fill();
-            ctx.fillRect(-6, 1, 12, 3);
-            ctx.fillRect(-0.7, -6, 1.4, 3);
-        },
-        tower() {
-            ctx.fillStyle = '#8f6a3c';
-            ctx.fillRect(-2, -4, 4, 9);
-            ctx.fillStyle = '#b8452c';
-            ctx.beginPath();
-            ctx.moveTo(-3.4, -4); ctx.lineTo(0, -8); ctx.lineTo(3.4, -4);
-            ctx.fill();
-        },
-        peak() {
-            ctx.fillStyle = '#6c7a87';
-            ctx.beginPath();
-            ctx.moveTo(-8, 5); ctx.lineTo(-1, -7); ctx.lineTo(3, 0); ctx.lineTo(5, -3); ctx.lineTo(9, 5);
-            ctx.fill();
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.moveTo(-3.6, -2.5); ctx.lineTo(-1, -7); ctx.lineTo(1.4, -2.8); ctx.lineTo(-0.8, -1.4);
-            ctx.fill();
-        },
-        anteater() { // facing left: long snout, humped back, brush of a tail
-            ctx.fillStyle = '#6b4a2f';
-            ctx.beginPath();
-            ctx.moveTo(-10, 3.4);
-            ctx.quadraticCurveTo(-6, -1.6, -3, -2.4);
-            ctx.quadraticCurveTo(1, -5, 4.4, -1.6);
-            ctx.quadraticCurveTo(8, -5.4, 10.5, -3.4);
-            ctx.quadraticCurveTo(9.6, 2.4, 4.6, 2);
-            ctx.lineTo(4.4, 5.6); ctx.lineTo(2.2, 5.6); ctx.lineTo(1.8, 2.6);
-            ctx.lineTo(-1.4, 2.6); ctx.lineTo(-1.6, 5.6); ctx.lineTo(-3.8, 5.6); ctx.lineTo(-4, 1);
-            ctx.closePath();
-            ctx.fill();
-        },
-    };
-
-    function drawChart(play, islands) {
-        if (!size) sizeChart();
-        if (!size) return;
-        const c = size / 2;
-        const scale = (c - 5) / (WORLD_RADIUS + 8);
-        const zoom = size < 130 ? 0.85 : 1; // marks shrink less than the chart does
-
-        // draw something at a place on the map, turned to its heading
-        const at = (place, heading, paint) => {
-            ctx.save();
-            ctx.translate(c + place.x * scale, c + place.z * scale);
-            ctx.scale(zoom, zoom);
-            ctx.rotate(-heading);
-            paint();
-            ctx.restore();
-        };
-
-        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        ctx.clearRect(0, 0, size, size);
-
-        // parchment
-        ctx.fillStyle = '#f5ecd9';
-        ctx.beginPath();
-        ctx.arc(c, c, c, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(c, c, c - 1, 0, Math.PI * 2);
-        ctx.clip();
-
-        // compass lines
-        ctx.strokeStyle = 'rgba(165, 138, 92, 0.4)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(c, 13); ctx.lineTo(c, size - 4);
-        ctx.moveTo(4, c); ctx.lineTo(size - 4, c);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(c, c, (c - 5) * 0.55, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // islands
-        for (const it of islands) {
-            const x = c + it.x * scale, y = c + it.z * scale;
-            ctx.fillStyle = '#d6c08a';
-            ctx.beginPath();
-            ctx.arc(x, y, it.radius * scale + 2.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#b3cc93';
-            ctx.beginPath();
-            ctx.arc(x, y, it.radius * scale + 0.5, 0, Math.PI * 2);
-            ctx.fill();
-            if (marks[it.chart]) at(it, 0, marks[it.chart]);
-        }
-
-        // squid
-        ctx.fillStyle = '#cf5a3e';
-        for (const squid of play.squids) {
-            if (!squid.alive) continue;
-            at(squid, 0, () => {
-                ctx.beginPath();
-                ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
-                ctx.fill();
-            });
-        }
-
-        // ship: a little dark hull pointing where it sails, ringed once it is the quarry
-        if (play.ship.afloat) {
-            at(play.ship, play.ship.heading, () => {
-                ctx.fillStyle = '#3f2c1c';
-                ctx.beginPath();
-                ctx.moveTo(0, 8); ctx.quadraticCurveTo(5, 1, 3, -6);
-                ctx.lineTo(-3, -6); ctx.quadraticCurveTo(-5, 1, 0, 8);
-                ctx.fill();
-                if (hunted) {
-                    ctx.strokeStyle = '#b04a35';
-                    ctx.lineWidth = 1.8;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, 11, 0, Math.PI * 2);
-                    ctx.stroke();
-                }
-            });
-        }
-
-        // whale: white, outlined in sea blue so it shows on the parchment
-        at(play.whale, play.whale.heading, () => {
-            ctx.fillStyle = '#ffffff';
-            ctx.strokeStyle = '#1e6091';
-            ctx.lineWidth = 1.7;
-            ctx.lineJoin = 'round';
-            ctx.beginPath();
-            ctx.moveTo(0, 7);
-            ctx.bezierCurveTo(6, 7, 4.5, -1, 1.2, -5);
-            ctx.lineTo(4.6, -9); ctx.lineTo(0, -7.6); ctx.lineTo(-4.6, -9); ctx.lineTo(-1.2, -5);
-            ctx.bezierCurveTo(-4.5, -1, -6, 7, 0, 7);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-        });
-
-        ctx.restore();
-
-        // N
-        ctx.fillStyle = '#7a5f35';
-        ctx.font = 'italic 11px "Libre Baskerville", Georgia, serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('N', c, 12);
+        placeToast();
     }
 
     return {
         root,
         show() {
             root.hidden = false;
-            sizeChart();
             // let the browser register the un-hide before fading in
             requestAnimationFrame(() => root.classList.add('is-open'));
         },
@@ -334,6 +179,7 @@ export function createHud({ goal, onExit, onAgain, onRoam, onStart }) {
             clearTimeout(toastTimer);
             toast.classList.remove('is-open');
             for (const node of [island, intro, ending]) setOpen(node, false);
+            placeToast();
             root.hidden = true;
         },
         setCount,
@@ -341,7 +187,17 @@ export function createHud({ goal, onExit, onAgain, onRoam, onStart }) {
         say,
         showIsland,
         showIntro(open) { setOpen(intro, open); if (open) start.focus({ preventScroll: true }); },
-        showEnding(open) { setOpen(ending, open); if (open) again.focus({ preventScroll: true }); },
-        drawChart,
+        showEnding(open) {
+            setOpen(ending, open);
+            clearTimeout(endingFocus);
+            if (open) {
+                // nothing said during the round should hang over the last card
+                clearTimeout(toastTimer);
+                toast.classList.remove('is-open');
+            }
+            // Wait a moment before focusing "Play again": someone tapping Space
+            // (to spout) as the card appears should not restart the game by accident.
+            if (open) endingFocus = setTimeout(() => again.focus({ preventScroll: true }), 700);
+        },
     };
 }

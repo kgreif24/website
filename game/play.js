@@ -7,6 +7,10 @@
 //   sinking  the ship is going down
 //   won      the ending card is showing
 //   roam     the ship is gone; swim around and visit the islands
+//
+// The sea is exactly what is on screen: world.bounds is the open rectangle and the
+// islands sit in its corners. Both change whenever the window does, so positions are
+// always read from `world`, never remembered; relayout() tidies up after a change.
 
 import * as THREE from 'three';
 import { waveHeight } from './lib/stage.js';
@@ -14,26 +18,34 @@ import { C, rng } from './lib/kit.js';
 import { createWhale } from './entities/whale.js';
 import { createSquid } from './entities/squid.js';
 import { createShip, createHarpoon } from './entities/ship.js';
-import { WORLD_RADIUS } from './world.js';
 
 export const GOAL = 3;
 
-const WHALE_SPEED = 19;        // units per second at full throttle
+const WHALE_SPEED = 13;        // units per second at full throttle
 const WHALE_TURN = 2.5;        // radians per second
 const WHALE_HEAD = 3.8;        // how far ahead of the body centre the mouth is
-const SHIP_SPEED = 10.5;
-const SHIP_TURN = 0.6;
-const SHIP_HOLD = 18;          // she circles at about this distance rather than running the whale over
-const SHIP_HOLD_IDLE = 58;     // ... and much further off until the player starts swimming
+const WHALE_ROOM = { shore: 3.2, gap: 12 };
+const EDGE_BAND = 8;           // the whale is slowed and turned over the last stretch of open water
+const SHIP_SPEED = 6.5;
+const SHIP_TURN = 0.4;
+const SHIP_HOLD = 16;          // she circles at about this distance rather than running the whale over
+const SHIP_HOLD_IDLE = 48;     // ... and much further off until the player starts swimming
 const SHIP_KEEL = 5;           // for collisions the ship is a line this long either side of her middle
-const TOUCH = 4.4;             // whale and ship touch when he is this close to that line
-const EDGE_BAND = 14;          // the whale is slowed and turned over the last stretch of the map
-const HARPOON_RANGE = 34;
-const HARPOON_EVERY = 5.5;     // seconds between throws
-const HARPOON_FLIGHT = 1.15;
-const SQUID_COUNT = 6;
-const SQUID_AREA = 170;        // squid live within this distance of the middle
-const NEAR_ISLAND = 22;        // an island's card shows within this distance of its shore
+const SHIP_ROOM = { shore: 8, gap: 30 };
+const TOUCH = 4.4;             // whale and ship touch when he is this close to her keel line
+const HARPOON_RANGE = 38;
+const HARPOON_EVERY = 5;       // seconds between throws
+const HARPOON_GRACE = 5;       // ... and before the first one
+const HARPOON_FLIGHT = 1.3;
+const SQUID_COUNT = 4;
+const SQUID_SCALE = 1.35;
+const SQUID_APART = 35;        // new squid keep this far from the others
+const SQUID_FLEE = 3.5;
+const SQUID_ROOM = { shore: 10, gap: 24 };
+const NEAR_ISLAND = 14;        // an island's card shows within this distance of its shore
+
+// The ROOMs above: how close to an island something may come, and the narrowest gap
+// between an island and the edge of the screen that it may swim into.
 
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -104,7 +116,7 @@ function createFoam(capacity = 200) {
 
 // ---------------------------------------------------------------------------
 export function createPlay(world, events = {}) {
-    const { scene, islands } = world;
+    const { scene, islands, bounds } = world;
     const rand = rng(1851); // the year Moby-Dick was published
     let listener = null; // game/dev/debug.js can listen in
     const emitEvent = (name, ...args) => {
@@ -117,6 +129,7 @@ export function createPlay(world, events = {}) {
     let wonTimer = 0;
     let bumpCooldown = 0;
     let edgeCooldown = 0;
+    let edgePush = 0;    // seconds spent swimming hard against the edge of the screen
     let wakeTimer = 0;
     let shipWakeTimer = 0;
     let nearIsland = null;
@@ -128,76 +141,134 @@ export function createPlay(world, events = {}) {
     // --- the whale -----------------------------------------------------------
     const whaleModel = createWhale();
     scene.add(whaleModel.group);
-    const whale = { x: 30, z: 26, heading: -Math.PI / 2, speed: 0, turn: 0, boost: 0, kx: 0, kz: 0 };
+    const whale = { x: 0, z: 0, heading: -Math.PI / 2, speed: 0, turn: 0, boost: 0, kx: 0, kz: 0 };
     // (kx, kz) is the push he gets from bouncing off the ship; it dies away quickly
     const whaleState = { speed: 0, turn: 0, powered: false };
 
     // --- the ship ------------------------------------------------------------
     const shipModel = createShip();
     scene.add(shipModel.group);
-    const ship = { x: -52, z: 58, heading: Math.PI / 2, speed: 0, turn: 0, cooldown: HARPOON_EVERY, afloat: true };
+    const ship = { x: 0, z: 0, heading: Math.PI / 2, speed: 0, turn: 0, cooldown: HARPOON_GRACE, afloat: true, arriving: false };
     const shipState = { speed: 0, turn: 0 };
 
     // --- harpoons ------------------------------------------------------------
     const harpoons = [0, 1, 2].map(() => {
         const model = createHarpoon();
         model.group.visible = false;
+        model.group.scale.setScalar(1.6); // larger than life, or nobody would see it coming
         scene.add(model.group);
         return { model, state: 'idle', t: 0, sx: 0, sy: 0, sz: 0, tx: 0, tz: 0 };
     });
     const aim = new THREE.Vector3();
 
     // --- squid ---------------------------------------------------------------
-    const openWater = (x, z, margin) => {
-        if (x * x + z * z > (WORLD_RADIUS - 20) ** 2) return false;
+    // --- where there is room to be --------------------------------------------
+    const off = { x: 0, z: 0, d: 0 };
+
+    // How far a point is from the middle of an island, and which way is out (a unit
+    // vector). Where the gap between the island and the screen edge is too narrow for
+    // `room`, the island counts as reaching all the way to that edge, so nothing can
+    // slip in behind it and get stuck. d is negative deep inside such a corner.
+    function fromIsland(island, x, z, room) {
+        const slack = island.radius + room.gap;
+        const dx = x - island.x, dz = z - island.z;
+        const shutX = dx < 0 ? island.x - slack < bounds.minX : island.x + slack > bounds.maxX;
+        const shutZ = dz < 0 ? island.z - slack < bounds.minZ : island.z + slack > bounds.maxZ;
+        const ex = shutX ? 0 : dx, ez = shutZ ? 0 : dz;
+        off.d = Math.hypot(ex, ez);
+        if (off.d > 1e-6) {
+            off.x = ex / off.d;
+            off.z = ez / off.d;
+        } else {
+            const sideways = Math.abs(dx) < Math.abs(dz);
+            off.d = -Math.min(Math.abs(dx), Math.abs(dz));
+            off.x = sideways ? (dx < 0 ? 1 : -1) : 0;
+            off.z = sideways ? 0 : (dz < 0 ? 1 : -1);
+        }
+        return off;
+    }
+
+    const onScreen = (x, z, inset) =>
+        x > bounds.minX + inset && x < bounds.maxX - inset && z > bounds.minZ + inset && z < bounds.maxZ - inset;
+
+    function openWater(x, z, room, inset = 0, extra = 0) {
+        if (!onScreen(x, z, inset)) return false;
         for (const island of islands) {
-            if (Math.hypot(x - island.x, z - island.z) < island.radius + margin) return false;
+            if (fromIsland(island, x, z, room).d < island.radius + room.shore + extra) return false;
         }
         return true;
-    };
+    }
+
+    // move something back into open water, by as little as possible
+    function pullInside(thing, room) {
+        for (let i = 0; i < 4; i++) {
+            thing.x = clamp(thing.x, bounds.minX, bounds.maxX);
+            thing.z = clamp(thing.z, bounds.minZ, bounds.maxZ);
+            for (const island of islands) {
+                const { x, z, d } = fromIsland(island, thing.x, thing.z, room);
+                const short = island.radius + room.shore - d;
+                if (short > 0) {
+                    thing.x += x * short;
+                    thing.z += z * short;
+                }
+            }
+        }
+    }
+
+    const randomX = () => bounds.minX + rand() * (bounds.maxX - bounds.minX);
+    const randomZ = () => bounds.minZ + rand() * (bounds.maxZ - bounds.minZ);
 
     const squids = [];
     function findSquidSpot(squid, minFromWhale) {
-        for (let tries = 0; tries < 60; tries++) {
-            const a = rand() * TAU, r = Math.sqrt(rand()) * SQUID_AREA;
-            const x = Math.cos(a) * r, z = Math.sin(a) * r;
-            if (!openWater(x, z, 16)) continue;
-            if (Math.hypot(x - whale.x, z - whale.z) < minFromWhale) continue;
-            if (squids.some((other) => other !== squid && Math.hypot(x - other.x, z - other.z) < 60)) continue;
+        // ask for less and less until something fits
+        for (let tries = 0; tries < 120; tries++) {
+            const k = 1 - tries / 150;
+            const x = randomX(), z = randomZ();
+            if (!openWater(x, z, SQUID_ROOM, 6, 2)) continue;
+            if (Math.hypot(x - whale.x, z - whale.z) < minFromWhale * k) continue;
+            if (squids.some((other) => other !== squid && Math.hypot(x - other.x, z - other.z) < SQUID_APART * k)) continue;
             squid.x = x;
             squid.z = z;
             return;
         }
+        squid.x = squid.z = 0; // the middle is always open
     }
     for (let i = 0; i < SQUID_COUNT; i++) {
         const model = createSquid(i + 1);
         scene.add(model.group);
         const squid = { model, x: 0, z: 0, heading: rand() * TAU, speed: 0, scale: 1, alive: true, timer: 0, phase: rand() * TAU };
-        findSquidSpot(squid, 45);
-        squids.push(squid);
+        squids.push(squid); // relayout() finds it a place
     }
 
     // -------------------------------------------------------------------------
-    function placeShipAwayFromWhale(distance) {
+    // The ship comes sailing in from beyond the edge of the screen, wherever there is
+    // a clear lane, some way off from the whale but not a whole screen away.
+    function sendShipIn() {
+        let best = Infinity;
         for (let tries = 0; tries < 40; tries++) {
-            const a = rand() * TAU;
-            const x = whale.x + Math.cos(a) * distance, z = whale.z + Math.sin(a) * distance;
-            if (!openWater(x, z, 20)) continue;
-            ship.x = x;
-            ship.z = z;
-            ship.heading = Math.atan2(whale.x - x, whale.z - z);
-            return;
+            const side = Math.floor(rand() * 4);
+            const x = side === 0 ? bounds.minX + 9 : side === 1 ? bounds.maxX - 9 : randomX();
+            const z = side === 2 ? bounds.minZ + 9 : side === 3 ? bounds.maxZ - 9 : randomZ();
+            if (!openWater(x, z, SHIP_ROOM, 8, 4)) continue; // (x, z) is where she counts as arrived
+            const miss = Math.abs(Math.hypot(x - whale.x, z - whale.z) - 75);
+            if (miss >= best) continue;
+            best = miss;
+            // far enough out to hide hull and sails (which reach up the screen from below)
+            ship.x = side === 0 ? x - 28 : side === 1 ? x + 28 : x;
+            ship.z = side === 2 ? z - 30 : side === 3 ? z + 42 : z;
+            ship.heading = Math.atan2(x - ship.x, z - ship.z);
         }
-        ship.x = 0;
-        ship.z = 0;
+        ship.arriving = best < Infinity;
+        if (!ship.arriving) ship.x = ship.z = 0;
     }
 
-    function refloatShip(distance) {
+    function refloatShip() {
         shipModel.reset();
         ship.afloat = true;
-        ship.speed = 0;
-        ship.cooldown = HARPOON_EVERY + 3;
-        placeShipAwayFromWhale(distance);
+        ship.speed = SHIP_SPEED;
+        ship.turn = 0;
+        ship.cooldown = HARPOON_GRACE;
+        sendShipIn();
     }
 
     function setEaten(n) {
@@ -214,6 +285,7 @@ export function createPlay(world, events = {}) {
         wonTimer = 0;
         bumpCooldown = 0;
         edgeCooldown = 0;
+        edgePush = 0;
         whale.boost = 0;
         whale.kx = whale.kz = 0;
         steered = false;
@@ -222,13 +294,13 @@ export function createPlay(world, events = {}) {
 
     // --- phase changes, called by main.js -------------------------------------
     function begin() {
-        if (!ship.afloat) refloatShip(85);
+        if (!ship.afloat) refloatShip();
         clearRound();
-        ship.cooldown = HARPOON_EVERY + 3; // a little grace before the first harpoon
+        ship.cooldown = HARPOON_GRACE; // a little grace before the first harpoon
         phase = 'hunting';
     }
     function again() {
-        refloatShip(85);
+        refloatShip();
         clearRound();
         phase = 'hunting';
     }
@@ -236,7 +308,7 @@ export function createPlay(world, events = {}) {
         phase = 'roam';
     }
     function idle() {
-        if (!ship.afloat) refloatShip(150);
+        if (!ship.afloat) refloatShip();
         clearRound();
         phase = 'ambient';
         if (nearIsland) {
@@ -249,16 +321,63 @@ export function createPlay(world, events = {}) {
     const ADRIFT = { x: 0, z: 0, throttle: 0, spout: false }; // while the ending card is up
     const pilot = { x: 0, z: 0, throttle: 0, spout: false };
 
-    function autopilot(t) {
-        // a slow figure-of-eight around the middle of the map
-        const w = TAU / 80;
-        const tt = t + 2;
-        const px = 64 * Math.sin(w * tt), pz = 16 + 30 * Math.sin(2 * w * tt);
-        const dx = px - whale.x, dz = pz - whale.z;
-        const d = Math.hypot(dx, dz);
-        pilot.x = dx;
-        pilot.z = dz;
-        pilot.throttle = clamp(d / 22, 0.12, 1);
+    // The idle whale swims a figure-of-eight, as large as fits between the islands:
+    // lying down on a wide screen, standing up on a tall one.
+    const cruise = { x: 0, z: 0, ax: 0, az: 0, tall: false, angle: 0.2, rate: 0 };
+
+    function cruisePoint(angle, out) {
+        const one = Math.sin(angle), two = Math.sin(2 * angle);
+        out.x = cruise.x + cruise.ax * (cruise.tall ? two : one);
+        out.z = cruise.z + cruise.az * (cruise.tall ? one : two);
+        return out;
+    }
+
+    function planCruise() {
+        const w = bounds.maxX - bounds.minX, h = bounds.maxZ - bounds.minZ;
+        const SAMPLES = 48;
+        const p = { x: 0, z: 0 };
+        let best = 0, bx = 0, bz = 0, bMid = 0;
+        cruise.tall = h > w;
+        cruise.x = (bounds.minX + bounds.maxX) / 2;
+        for (let shift = -3; shift <= 3; shift++) {
+            cruise.z = (bounds.minZ + bounds.maxZ) / 2 + shift * h * 0.03;
+            for (let i = 2; i <= 9; i++) {
+                for (let j = 2; j <= 9; j++) {
+                    cruise.ax = (i / 24) * w;
+                    cruise.az = (j / 24) * h;
+                    if (cruise.ax * cruise.az <= best) continue;
+                    let clear = true;
+                    for (let s = 0; s < SAMPLES && clear; s++) {
+                        cruisePoint((s / SAMPLES) * TAU, p);
+                        clear = openWater(p.x, p.z, WHALE_ROOM, 10, 12);
+                    }
+                    if (!clear) continue;
+                    best = cruise.ax * cruise.az;
+                    bx = cruise.ax; bz = cruise.az; bMid = cruise.z;
+                }
+            }
+        }
+        cruise.ax = bx;
+        cruise.az = bz;
+        cruise.z = bMid;
+
+        // an easy pace, which the ship can keep up with too
+        let length = 0;
+        let last = { ...cruisePoint(0, p) };
+        for (let s = 1; s <= SAMPLES; s++) {
+            cruisePoint((s / SAMPLES) * TAU, p);
+            length += Math.hypot(p.x - last.x, p.z - last.z);
+            last = { ...p };
+        }
+        cruise.rate = (TAU * 4.5) / Math.max(length, 60);
+    }
+
+    function autopilot(dt) {
+        cruise.angle = (cruise.angle + cruise.rate * dt) % TAU;
+        cruisePoint(cruise.angle, pilot);
+        pilot.x -= whale.x;
+        pilot.z -= whale.z;
+        pilot.throttle = clamp(Math.hypot(pilot.x, pilot.z) / 22, 0.12, 1);
         pilot.spout = false;
         return pilot;
     }
@@ -280,19 +399,23 @@ export function createPlay(world, events = {}) {
         let target = 0;
         let ix = input.x, iz = input.z, throttle = input.throttle;
 
-        // near the edge of the chart the outward part of the stroke fades away
-        const reach = Math.hypot(whale.x, whale.z);
-        const k = clamp((reach - (WORLD_RADIUS - EDGE_BAND)) / EDGE_BAND, 0, 1);
-        const out = k > 0 ? (ix * whale.x + iz * whale.z) / reach : 0;
-        if (out > 0 && throttle > 0.02) {
-            const before = Math.hypot(ix, iz);
-            ix -= (whale.x / reach) * out * k;
-            iz -= (whale.z / reach) * out * k;
+        // near the edge of the screen the outward part of the stroke fades away
+        if (throttle > 0.02) {
+            const before = Math.hypot(ix, iz) || 1;
+            const kx = clamp(1 - (ix < 0 ? whale.x - bounds.minX : bounds.maxX - whale.x) / EDGE_BAND, 0, 1);
+            const kz = clamp(1 - (iz < 0 ? whale.z - bounds.minZ : bounds.maxZ - whale.z) / EDGE_BAND, 0, 1);
+            const lost = Math.max(Math.abs(ix) * kx, Math.abs(iz) * kz) / before;
+            ix *= 1 - kx;
+            iz *= 1 - kz;
             throttle *= Math.hypot(ix, iz) / before;
-            if (k > 0.5 && out > 0.5 * before && edgeCooldown <= 0 && phase !== 'ambient') {
-                edgeCooldown = 8;
+            // only remark on it if he really insists
+            edgePush = lost > 0.6 ? edgePush + dt : 0;
+            if (edgePush > 1.2 && edgeCooldown <= 0 && phase !== 'ambient') {
+                edgeCooldown = 30;
                 emitEvent('edge');
             }
+        } else {
+            edgePush = 0;
         }
 
         if (throttle > 0.02 && (ix !== 0 || iz !== 0)) {
@@ -306,7 +429,7 @@ export function createPlay(world, events = {}) {
             turned = maxTurn > 0 ? turned / maxTurn : 0;
         }
         whale.boost = Math.max(0, whale.boost - dt);
-        if (whale.boost > 0) target = Math.max(target, WHALE_SPEED) * 1.35;
+        if (whale.boost > 0) target = Math.max(target, WHALE_SPEED) * 1.3;
         whale.speed += (target - whale.speed) * ease(2.6, dt);
         whale.turn += (turned - whale.turn) * ease(6, dt);
         whale.x += (Math.sin(whale.heading) * whale.speed + whale.kx) * dt;
@@ -317,26 +440,26 @@ export function createPlay(world, events = {}) {
 
         // islands are solid
         for (const island of islands) {
-            const dx = whale.x - island.x, dz = whale.z - island.z;
-            const d = Math.hypot(dx, dz) || 1;
-            const min = island.radius + 3.2;
-            if (d < min) {
-                whale.x = island.x + (dx / d) * min;
-                whale.z = island.z + (dz / d) * min;
-                graze(dx / d, dz / d, dt);
+            const { x, z, d } = fromIsland(island, whale.x, whale.z, WHALE_ROOM);
+            const short = island.radius + WHALE_ROOM.shore - d;
+            if (short > 0) {
+                whale.x += x * short;
+                whale.z += z * short;
+                graze(x, z, dt);
             }
         }
 
-        // the edge of the chart, in case he is carried over it (startled, or shoved)
-        const r = Math.hypot(whale.x, whale.z);
-        if (r > WORLD_RADIUS) {
-            whale.x *= WORLD_RADIUS / r;
-            whale.z *= WORLD_RADIUS / r;
-            graze(-whale.x / WORLD_RADIUS, -whale.z / WORLD_RADIUS, dt);
-        }
+        // so is the edge of the screen, in case he is carried to it (startled, or shoved)
+        const x = clamp(whale.x, bounds.minX, bounds.maxX), z = clamp(whale.z, bounds.minZ, bounds.maxZ);
+        if (x !== whale.x) graze(Math.sign(x - whale.x), 0, dt);
+        if (z !== whale.z) graze(0, Math.sign(z - whale.z), dt);
+        whale.x = clamp(whale.x, bounds.minX, bounds.maxX);
+        whale.z = clamp(whale.z, bounds.minZ, bounds.maxZ);
     }
 
     // --- the ship ----------------------------------------------------------------
+    const course = { x: 0, z: 0 };
+
     function moveShip(dt, t) {
         let vx = whale.x - ship.x, vz = whale.z - ship.z;
         const d = Math.hypot(vx, vz) || 1;
@@ -350,8 +473,24 @@ export function createPlay(world, events = {}) {
 
         // close enough: circle him slowly, whichever way she is already pointing,
         // and bear away if he comes closer still
-        const hold = phase === 'ambient' || !steered ? SHIP_HOLD_IDLE : SHIP_HOLD;
-        const circling = clamp((hold + 10 - d) / 12, 0, 1);
+        const hold = steered ? SHIP_HOLD : SHIP_HOLD_IDLE;
+        let pace = 1;
+        let circling = clamp((hold + 10 - d) / 12, 0, 1);
+        if (phase === 'ambient') {
+            // Nobody is playing: she ambles round the whale's own figure-of-eight, a quarter
+            // of the way ahead of him, which keeps the two well apart all the way round.
+            cruisePoint(cruise.angle + TAU / 4 + 0.15, course);
+            vx = course.x - ship.x;
+            vz = course.z - ship.z;
+            const left = Math.hypot(vx, vz) || 1;
+            vx /= left;
+            vz /= left;
+            pace = clamp(left / 16, 0.3, 1);
+            const shy = clamp((40 - d) / 15, 0, 1) * 1.5; // she may have to cross his path to get there
+            sx = vx + ((ship.x - whale.x) / d) * shy;
+            sz = vz + ((ship.z - whale.z) / d) * shy;
+            circling = 0;
+        }
         if (circling > 0) {
             const way = Math.cos(ship.heading) * vx - Math.sin(ship.heading) * vz > 0 ? 1 : -1;
             const away = clamp((hold - d) / 8, 0, 1) * 2.5;
@@ -361,22 +500,26 @@ export function createPlay(world, events = {}) {
 
         // steer around islands: push away from them and slide along the shore
         for (const island of islands) {
-            const dx = ship.x - island.x, dz = ship.z - island.z;
-            const di = Math.hypot(dx, dz) || 1;
-            const k = clamp((island.radius + 30 - di) / 22, 0, 1);
+            const { x: nx, z: nz, d: di } = fromIsland(island, ship.x, ship.z, SHIP_ROOM);
+            const k = clamp((island.radius + SHIP_ROOM.shore + 14 - di) / 12, 0, 1);
             if (k > 0) {
-                const nx = dx / di, nz = dz / di;
-                const side = nx * vz - nz * vx > 0 ? 1 : -1;
-                sx += (nx * 1.6 + -nz * side * 1.2) * k;
-                sz += (nz * 1.6 + nx * side * 1.2) * k;
+                // there is no way round behind an island, so above or below one she
+                // always slides towards the middle of the screen
+                const side = Math.abs(nz) > 0.4 ? Math.sign(nz * island.x) : nx * vz - nz * vx > 0 ? 1 : -1;
+                const inTheWay = clamp(0.5 - (vx * nx + vz * nz), 0, 1) * 1.8;
+                sx += (nx * 1.6 - nz * side * inTheWay) * k;
+                sz += (nz * 1.6 + nx * side * inTheWay) * k;
             }
         }
-        // ... and stay on the chart
-        const r = Math.hypot(ship.x, ship.z);
-        const homeward = clamp((r - (WORLD_RADIUS - 25)) / 15, 0, 1) * 2;
-        if (homeward > 0) {
-            sx -= (ship.x / r) * homeward;
-            sz -= (ship.z / r) * homeward;
+        // ... and stay on the screen
+        sx += 2 * (clamp((bounds.minX + 18 - ship.x) / 14, 0, 1) - clamp((ship.x - bounds.maxX + 18) / 14, 0, 1));
+        sz += 2 * (clamp((bounds.minZ + 18 - ship.z) / 14, 0, 1) - clamp((ship.z - bounds.maxZ + 18) / 14, 0, 1));
+
+        // just arriving from beyond the edge: straight in
+        if (ship.arriving) {
+            sx = Math.sin(ship.heading);
+            sz = Math.cos(ship.heading);
+            if (onScreen(ship.x, ship.z, 6)) ship.arriving = false;
         }
 
         const diff = wrap(Math.atan2(sx, sz) - ship.heading);
@@ -385,24 +528,16 @@ export function createPlay(world, events = {}) {
         ship.heading = wrap(ship.heading + turned);
         ship.turn += ((maxTurn > 0 ? turned / maxTurn : 0) - ship.turn) * ease(2, dt);
 
-        const target = SHIP_SPEED * (0.35 + 0.65 * Math.max(0, Math.cos(diff))) * (1 - 0.6 * circling);
+        const target = SHIP_SPEED * (0.35 + 0.65 * Math.max(0, Math.cos(diff))) * (ship.arriving ? 1 : pace * (1 - 0.6 * circling));
         ship.speed += (target - ship.speed) * ease(0.9, dt);
         ship.x += Math.sin(ship.heading) * ship.speed * dt;
         ship.z += Math.cos(ship.heading) * ship.speed * dt;
 
-        for (const island of islands) {
-            const dx = ship.x - island.x, dz = ship.z - island.z;
-            const di = Math.hypot(dx, dz) || 1;
-            const min = island.radius + 8;
-            if (di < min) {
-                ship.x = island.x + (dx / di) * min;
-                ship.z = island.z + (dz / di) * min;
-            }
-        }
+        if (!ship.arriving) pullInside(ship, SHIP_ROOM);
 
         // harpoons
         if (steered) ship.cooldown -= dt; // nobody throws while the opening card is being read
-        if (phase === 'hunting' && ship.cooldown <= 0 && d < HARPOON_RANGE && clearShot()) {
+        if (phase === 'hunting' && ship.cooldown <= 0 && !ship.arriving && d < HARPOON_RANGE && clearShot()) {
             throwHarpoon();
             ship.cooldown = HARPOON_EVERY;
         }
@@ -438,9 +573,11 @@ export function createPlay(world, events = {}) {
         h.sy = 3.2;
         h.sz = ship.z;
         // lead the whale, but never by enough: only the best throws catch him at full speed
-        const lead = HARPOON_FLIGHT * (0.35 + 0.6 * rand());
+        const lead = HARPOON_FLIGHT * (0.3 + 0.6 * rand());
         h.tx = whale.x + Math.sin(whale.heading) * whale.speed * lead;
         h.tz = whale.z + Math.cos(whale.heading) * whale.speed * lead;
+        h.tx = clamp(h.tx, bounds.minX, bounds.maxX);
+        h.tz = clamp(h.tz, bounds.minZ, bounds.maxZ);
         h.model.group.visible = true;
         emitEvent('throw');
     }
@@ -536,14 +673,14 @@ export function createPlay(world, events = {}) {
             foam.burst(ship.x, ship.z, 12, 4.5, 2.2);
             whaleModel.spout();
             emitEvent('ram');
-        } else if (phase === 'hunting' && bumpCooldown <= 0) {
+        } else if (phase === 'hunting' && bumpCooldown <= 0 && whale.boost <= 0) {
             bumpCooldown = 4;
             emitEvent('bump', GOAL - eaten);
         }
     }
 
     // --- squid -------------------------------------------------------------------------
-    const squidMayGo = (x, z) => x * x + z * z < SQUID_AREA * SQUID_AREA && openWater(x, z, 9);
+    const squidMayGo = (x, z) => openWater(x, z, SQUID_ROOM, 4);
 
     function moveSquid(dt, t) {
         const hx = whale.x + Math.sin(whale.heading) * WHALE_HEAD;
@@ -555,7 +692,7 @@ export function createPlay(world, events = {}) {
             if (!squid.alive) {
                 squid.scale = Math.max(0, 1 - squid.timer / 0.22);
                 if (squid.timer > 5) {
-                    findSquidSpot(squid, 70);
+                    findSquidSpot(squid, 55);
                     squid.alive = true;
                     squid.timer = 0;
                     squid.scale = 0;
@@ -565,11 +702,11 @@ export function createPlay(world, events = {}) {
                 const dx = squid.x - whale.x, dz = squid.z - whale.z;
                 const dw = Math.hypot(dx, dz);
                 let target = 0.9;
-                if (hungry && dw < 13) {
+                if (hungry && dw < 12) {
                     // dart away from the whale, though never fast enough to escape
                     const away = Math.atan2(dx, dz);
                     squid.heading = wrap(squid.heading + clamp(wrap(away - squid.heading), -3 * dt, 3 * dt));
-                    target = 6;
+                    target = SQUID_FLEE;
                 } else {
                     squid.heading = wrap(squid.heading + 0.5 * Math.sin(t * 0.37 + squid.phase) * dt);
                 }
@@ -586,7 +723,7 @@ export function createPlay(world, events = {}) {
                     squid.heading = wrap(squid.heading + 2.5 * dt);
                 }
 
-                if (hungry && (Math.hypot(squid.x - hx, squid.z - hz) < 3.1 || dw < 2.4)) {
+                if (hungry && (Math.hypot(squid.x - hx, squid.z - hz) < 4 || dw < 3.4)) {
                     squid.alive = false;
                     squid.timer = 0;
                     whaleModel.chomp();
@@ -607,8 +744,47 @@ export function createPlay(world, events = {}) {
             g.visible = squid.scale > 0.01;
             g.position.set(squid.x, waveHeight(squid.x, squid.z, t) * 0.9, squid.z);
             g.rotation.y = squid.heading;
-            g.scale.setScalar(Math.max(0.01, squid.scale));
+            g.scale.setScalar(SQUID_SCALE * Math.max(0.01, squid.scale));
             squid.model.update(dt, t);
+        }
+    }
+
+    // --- the window has changed shape ----------------------------------------------------
+    // Called by main.js after every world.layout(), and once before the first frame.
+    let laidOut = '';
+    function relayout() {
+        const shape = [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ].join();
+        if (shape === laidOut) return;
+        const first = laidOut === '';
+        laidOut = shape;
+        planCruise();
+
+        if (first) cruisePoint(cruise.angle, whale);
+        pullInside(whale, WHALE_ROOM);
+
+        // a sinking ship is left in peace
+        if (first) {
+            for (let tries = 0; tries < 200; tries++) {
+                ship.x = randomX();
+                ship.z = randomZ();
+                if (openWater(ship.x, ship.z, SHIP_ROOM, 14, 4) && Math.hypot(ship.x - whale.x, ship.z - whale.z) > SHIP_HOLD_IDLE) break;
+            }
+            ship.heading = rand() * TAU;
+        }
+        if (ship.afloat) {
+            if (ship.arriving && !first) sendShipIn();
+            else pullInside(ship, SHIP_ROOM);
+        }
+
+        for (const squid of squids) {
+            if (first || !squidMayGo(squid.x, squid.z)) {
+                findSquidSpot(squid, 40);
+                squid.scale = first ? 1 : 0; // fades in at its new place
+            }
+        }
+        for (const h of harpoons) {
+            h.tx = clamp(h.tx, bounds.minX, bounds.maxX);
+            h.tz = clamp(h.tz, bounds.minZ, bounds.maxZ);
         }
     }
 
@@ -617,7 +793,7 @@ export function createPlay(world, events = {}) {
         bumpCooldown -= dt;
         edgeCooldown -= dt;
 
-        const steering = phase === 'ambient' ? autopilot(t) : phase === 'won' ? ADRIFT : input;
+        const steering = phase === 'ambient' ? autopilot(dt) : phase === 'won' ? ADRIFT : input;
         if (phase !== 'ambient' && steering.throttle > 0) steered = true;
         moveWhale(dt, steering);
         if (steering.spout) whaleModel.spout();
@@ -686,6 +862,7 @@ export function createPlay(world, events = {}) {
         squids,
         get phase() { return phase; },
         get eaten() { return eaten; },
+        relayout,
         begin,
         again,
         roam,
@@ -702,6 +879,7 @@ export function createPlay(world, events = {}) {
             },
             throwHarpoon,
             harpoons,
+            whaleFits: (x, z) => openWater(x, z, WHALE_ROOM),
             listen(fn) { listener = fn; },
             win() {
                 ship.afloat = false;
