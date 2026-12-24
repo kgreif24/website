@@ -1,11 +1,14 @@
-// Stanford: Hoover Tower, Tanner Fountain in front of it, and a corner of the Main Quad.
+// Stanford: Hoover Tower with Tanner Fountain in front of it, a corner of the
+// Main Quad, and the Oval with its red S on the seaward side.
 
 import * as THREE from 'three';
 import { C, mat, mesh, group, box, cyl, cone, ball, rng, islandBase, palm, roundTree, bake } from '../lib/kit.js';
 
-const RADIUS = 24;            // collision radius
-const LAND = 23.2;            // a touch smaller, so the wobbly beach stays inside it
-const TOWER_Z = -4;
+const RADIUS = 29;            // collision radius
+const LAND = 28.2;            // a touch smaller, so the wobbly beach stays inside it
+const CAMPUS = { x: -5.5, z: -3 };  // the tower's axis sits left of centre, to leave room for the Oval
+const OVAL = { x: 11.6, z: 10.6 };
+const TOWER_Z = -4;           // within the campus
 
 // Colours only this island needs.
 const GRASS = 0xa9b768;      // dry California gold-green
@@ -14,6 +17,7 @@ const WINDOW = 0x6b5a4c;     // warm dark behind the window strips
 const ROOF_DARK = 0xa84a34;
 const PAVING = 0xeadfc6;     // pale stone of the fountain plaza
 const WATER = 0x58a9cb;
+const CARDINAL = 0xc02a33;
 const SPRAY = 0xd3ebf4;
 
 // ---------------------------------------------------------------------------
@@ -249,6 +253,27 @@ function makeSpray(o) {
 }
 
 // ---------------------------------------------------------------------------
+// The Oval: a red block S planted on a long green lawn, with a path around it.
+// It is longer in z than it is wide, because the camera squashes that direction.
+// ---------------------------------------------------------------------------
+function oval(o) {
+    const g = group(o);
+    const r = rng(11);
+    g.add(cyl(1, 1, 0.16, C.path, { y: 0.06, s: [5.7, 1, 6.9] }, 28));
+    g.add(cyl(1, 1, 0.3, C.sandstoneDark, { y: 0.1, s: [4.85, 1, 6.05] }, 28));
+    g.add(cyl(1, 1, 0.3, LAWN, { y: 0.15, s: [4.6, 1, 5.8] }, 28));
+    const rows = ['.#####.', '##...##', '##.....', '.#####.', '.....##', '##...##', '.#####.'];
+    const dx = 0.93, dz = 1.38;
+    rows.forEach((row, j) => [...row].forEach((cell, i) => {
+        if (cell !== '#') return;
+        const x = (i - 3) * dx, z = (j - 3) * dz;
+        g.add(box(dx, 0.3, dz, CARDINAL, { x, y: 0.35, z }));
+        g.add(ball(r.range(0.5, 0.6), CARDINAL, { x, y: 0.5, z, s: [1, 0.6, 1.35] }, 0));
+    }));
+    return g;
+}
+
+// ---------------------------------------------------------------------------
 // Birds: two flapping wings each, circling the tower
 // ---------------------------------------------------------------------------
 function makeBird() {
@@ -270,60 +295,77 @@ export function create() {
     const top = base.topY;
     const r = rng(1891); // the year the university opened
 
+    // everything on the tower's axis is laid out around the campus origin
+    const campus = group(CAMPUS);
+    g.add(campus);
+
     const tower = hooverTower();
     tower.position.set(0, top, TOWER_Z);
-    g.add(tower);
+    campus.add(tower);
 
     // the quad: wings either side of the tower, turning forwards round a court
     const qx = 12.6, qz = TOWER_Z - 0.6;
     for (const s of [-1, 1]) {
-        g.add(arcade(6.9, 4, { x: s * 7.5, y: top, z: qz }));
-        g.add(pavilion(3.5, 3.3, { x: s * qx, y: top, z: qz }));
-        g.add(arcade(6.8, 4, { x: s * qx, y: top, z: qz + 5.1, ry: -s * Math.PI / 2 }));
-        g.add(pavilion(3.1, 3.0, { x: s * qx, y: top, z: qz + 9.9 }));
+        campus.add(arcade(6.9, 4, { x: s * 7.5, y: top, z: qz }));
+        campus.add(pavilion(3.5, 3.3, { x: s * qx, y: top, z: qz }));
+        campus.add(arcade(6.8, 4, { x: s * qx, y: top, z: qz + 5.1, ry: -s * Math.PI / 2 }));
+        campus.add(pavilion(3.1, 3.0, { x: s * qx, y: top, z: qz + 9.9 }));
         // paved court with a round planted bed
-        g.add(box(6.4, 0.12, 7.6, C.path, { x: s * 7.9, y: top + 0.04, z: qz + 5.4 }));
-        g.add(cyl(1.6, 1.7, 0.35, C.sandstoneDark, { x: s * 8, y: top + 0.2, z: qz + 5.4 }, 12));
-        g.add(cyl(1.35, 1.35, 0.2, LAWN, { x: s * 8, y: top + 0.36, z: qz + 5.4 }, 12));
-        g.add(roundTree(3.4, { x: s * 8, y: top + 0.4, z: qz + 5.4, ry: r() * 6 }));
+        campus.add(box(6.4, 0.12, 7.6, C.path, { x: s * 7.9, y: top + 0.04, z: qz + 5.4 }));
+        campus.add(cyl(1.6, 1.7, 0.35, C.sandstoneDark, { x: s * 8, y: top + 0.2, z: qz + 5.4 }, 12));
+        campus.add(cyl(1.35, 1.35, 0.2, LAWN, { x: s * 8, y: top + 0.36, z: qz + 5.4 }, 12));
+        campus.add(roundTree(3.4, { x: s * 8, y: top + 0.4, z: qz + 5.4, ry: r() * 6 }));
     }
 
     // the fountain plaza, joined to the tower steps and to the steps down to the beach
     const plazaZ = 8;
-    g.add(box(4.4, 0.12, 2.4, C.path, { y: top + 0.05, z: 2.4 }));
-    g.add(fountainStone({ y: top, z: plazaZ }));
-    const front = base.outline(Math.PI / 2);
-    const lawnEdge = base.topRadius * front, sandEdge = LAND * 0.83 * front;
-    g.add(box(2.8, 0.12, lawnEdge - 13, C.path, { y: top + 0.03, z: (lawnEdge + 13) / 2 }));
+    campus.add(box(4.4, 0.12, 2.4, C.path, { y: top + 0.05, z: 2.4 }));
+    campus.add(fountainStone({ y: top, z: plazaZ }));
+    // the drive runs on to the edge of the plateau, then steps go down to the beach
+    const edge = (radius) => {
+        let z = radius;
+        for (let i = 0; i < 8; i++) z = Math.sqrt((radius * base.outline(Math.atan2(z, CAMPUS.x))) ** 2 - CAMPUS.x ** 2);
+        return z - CAMPUS.z;
+    };
+    const lawnEdge = edge(base.topRadius) + 0.4, sandEdge = edge(LAND * 0.83);
+    campus.add(box(2.8, 0.12, lawnEdge - 13, C.path, { y: top + 0.03, z: (lawnEdge + 13) / 2 }));
     const run = (sandEdge - lawnEdge) / 3;
     for (let i = 0; i < 4; i++) {
         const y = top + 0.1 - i * 0.33;
-        g.add(box(3.4, 1.4, run + 0.02 * i, i % 2 ? C.sandstoneDark : C.sandstone, { y: y - 0.7, z: lawnEdge + run * i }));
+        campus.add(box(3.4, 1.4, run + 0.02 * i, i % 2 ? C.sandstoneDark : C.sandstone, { y: y - 0.7, z: lawnEdge + run * i }));
     }
     // palms curve round the plaza, leaving the view of the water open
     for (const s of [-1, 1]) {
         for (const [x, z, h] of [[7.4, 8.4, 5.4], [7.1, 12.2, 5], [5.2, 15.2, 4.5]]) {
-            g.add(palm(h, { x: s * x, y: top - 0.05, z, ry: s > 0 ? r.range(-0.6, 0.6) : Math.PI + r.range(-0.6, 0.6) }));
+            campus.add(palm(h, { x: s * x, y: top - 0.05, z, ry: s > 0 ? r.range(-0.6, 0.6) : Math.PI + r.range(-0.6, 0.6) }));
         }
     }
 
+    // the Oval, with a path across from the plaza
+    g.add(oval({ x: OVAL.x, y: top, z: OVAL.z }));
+    const link = { x: 3.4, z: 7.2 };
+    g.add(box(8, 0.12, 2, C.path, { x: link.x, y: top + 0.02, z: link.z, ry: -0.36 }));
+
     // oaks and shrubs around the back and sides
-    for (const [x, z, h] of [[-6, -13, 4.4], [-10.5, -10.5, 3.8], [5, -13.4, 4], [9.5, -11.2, 4.6], [0.5, -14.2, 3.6], [-11.6, 9.8, 3.2], [11.8, 9.6, 3.5]]) {
+    for (const [x, z, h] of [
+        [-11.5, -16, 4.4], [-16, -13.5, 3.8], [-0.5, -16.4, 4], [4, -14.2, 4.6], [-5, -17.2, 3.6], [-17.1, 6.8, 3.2],
+        [9.5, -13.5, 4.4], [13.8, -9.8, 4.8], [13, -4, 4], [17.4, -4.6, 4.3], [18.6, 1, 3.6], [3.6, 16.6, 3.4],
+    ]) {
         g.add(roundTree(h, { x, y: top - 0.05, z, ry: r() * 6 }));
     }
     for (const s of [-1, 1]) {
-        for (let i = 0; i < 4; i++) g.add(ball(r.range(0.4, 0.6), i % 2 ? C.leaf : C.leafDark, { x: s * (3 + i * 0.75), y: top + 0.3, z: 1.5, s: [1, 0.8, 1], ry: r() * 3 }, 0));
+        for (let i = 0; i < 4; i++) campus.add(ball(r.range(0.4, 0.6), i % 2 ? C.leaf : C.leafDark, { x: s * (3 + i * 0.75), y: top + 0.3, z: 1.5, s: [1, 0.8, 1], ry: r() * 3 }, 0));
     }
 
     bake(g);
 
     // ---- moving parts ----
     const spray = makeSpray({ y: top + WATER_Y, z: plazaZ });
-    g.add(spray.group);
+    campus.add(spray.group);
     const birds = [];
     for (let i = 0; i < 3; i++) {
         const b = makeBird();
-        g.add(b.bird);
+        campus.add(b.bird);
         birds.push(b);
     }
 

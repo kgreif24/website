@@ -1,5 +1,5 @@
 // Everything drawn on top of the sea while playing: the squid eaten so far,
-// the way back to the site, island cards and the closing quote. The game
+// the way back to the site, island cards and the quote that marks the ending. The game
 // explains nothing in words; what to do is for the visitor to find out.
 // Plain DOM, styled in game/game.css.
 
@@ -52,7 +52,8 @@ export function createHud({ goal, onExit }) {
     const islandList = el('ul', 'hud-list');
     island.append(islandKicker, islandTitle, islandBody, islandList);
 
-    // --- closing quote: rises from the foot of the screen once the ship is sunk -------
+    // --- quote: rises from the foot of the screen once the ship is sunk, and fades
+    //     when the ending has played out -------------------------------------------
     const finale = el('figure', 'hud-finale');
     finale.setAttribute('role', 'status');
     const cite = el('figcaption', 'hud-cite', 'Herman Melville, ');

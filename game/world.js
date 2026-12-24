@@ -23,8 +23,9 @@ export const VIEW = {
 };
 
 // North is -Z (the top of the screen), east is +X. Each island lives in one corner
-// of the picture; `height` is how tall the model stands, so that the northern ones
-// can be placed with their tops still in view.
+// of the picture: the past along the top, the present along the bottom. `height`
+// is how tall the model stands, so that the northern ones can be placed with
+// their tops still in view.
 export const ISLANDS = [
     {
         id: 'notre-dame',
@@ -40,8 +41,8 @@ export const ISLANDS = [
     {
         id: 'uci',
         create: createUci,
-        corner: 'sw',
-        height: 14,
+        corner: 'ne',
+        height: 16,
         card: {
             kicker: '2020 – 2026',
             title: 'University of California, Irvine',
@@ -51,7 +52,7 @@ export const ISLANDS = [
     {
         id: 'stanford',
         create: createStanford,
-        corner: 'ne',
+        corner: 'sw',
         height: 24,
         card: {
             kicker: '2026 – present',

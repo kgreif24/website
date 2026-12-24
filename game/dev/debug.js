@@ -30,6 +30,8 @@
 //                   the ship took to come within range, and where she never did
 //   shove:N         swim hard in N random directions, 6 s each, from random spots; print
 //                   whether whale, ship or squid ever got somewhere they should not
+//   hound[:WHAT]    the same as `ending`, with the whale swimming flat out at the Rachel, or
+//                   keeping to the `coffin`, or just `ahead` of her
 //   bot:N[:SKILL]   play N whole rounds and print how long they took; SKILL 1 swims
 //                   flat out, lower values swim slower
 
@@ -85,6 +87,8 @@ export function run(game) {
 
     const events = [];
     game.play.debug.listen((name, ...args) => events.push([name, ...args.map((a) => (a && a.id) || a)].join(' ')));
+
+    const roundOver = () => game.play.phase === 'won' || game.play.phase === 'roam';
 
     function soak(minutes, x, z) {
         const parked = Number.isFinite(x);
@@ -165,7 +169,7 @@ export function run(game) {
             if (whale.speed < 1) out.stopped++;
             // can he always swim back to the middle?
             simulate(25, () => {
-                if (game.play.phase === 'won') { game.exit(); game.enter(); }
+                if (roundOver()) { game.exit(); game.enter(); }
                 steerFor({ x: 0, z: 0 });
                 return Math.hypot(whale.x, whale.z) < 12;
             });
@@ -176,12 +180,13 @@ export function run(game) {
         print('shove', out);
     }
 
-    function ending() {
+    function ending(each) {
         const out = { won: game.play.phase === 'won' ? 0 : null, seen: null, beside: null, taken: null, leaving: null, over: null, overs: 0 };
         const { rachel } = game.play, from = events.length;
         const spot = [r1(ship.x), r1(ship.z)];
         let whaleGap = 1e9, rachelShore = 1e9, coffin = false;
         simulate(60, (time) => {
+            if (each) each();
             if (game.play.phase === 'won') out.won ??= time;
             if (edge(rachel) > -5 && rachel.wait <= 0) out.seen ??= time;
             if (rachel.stage === 'beside') out.beside ??= time;
@@ -203,7 +208,7 @@ export function run(game) {
     function endings(count) {
         const all = [], odd = [];
         for (let i = 0; i < count; i++) {
-            if (game.play.phase === 'won') { game.exit(); game.enter(); }
+            if (roundOver()) { game.exit(); game.enter(); }
             Object.assign(ship, spot(), { arriving: false });
             Object.assign(whale, i % 2 ? spot() : { x: ship.x, z: ship.z }, { speed: 0 });
             game.play.debug.win();
@@ -215,23 +220,46 @@ export function run(game) {
         print('endings', { fastest: all[0], median: all[count >> 1], slowest: all[count - 1], odd });
     }
 
+    // swim at the Rachel, or sit on the coffin, or on her course ahead of her, flat out
+    // from now until she has gone
+    function hound(what) {
+        const { rachel } = game.play;
+        const out = { closest: 1e9, whaleShore: 1e9, whaleEdge: 1e9 };
+        held = { x: 0, z: 0, throttle: 1, spout: false };
+        const result = ending(() => {
+            const ahead = what === 'ahead' ? 9 : 0;
+            const goal = what === 'coffin' ? ship : { x: rachel.x + Math.sin(rachel.heading) * ahead, z: rachel.z + Math.cos(rachel.heading) * ahead };
+            held.x = goal.x - whale.x;
+            held.z = goal.z - whale.z;
+            held.throttle = Math.min(1, Math.hypot(held.x, held.z) / 4);
+            if (rachel.stage !== 'away') {
+                out.closest = Math.min(out.closest, apart(whale, rachel));
+                out.whaleShore = Math.min(out.whaleShore, shore(whale));
+                out.whaleEdge = Math.min(out.whaleEdge, edge(whale));
+            }
+        });
+        held = null;
+        for (const key in out) out[key] = r1(out[key]);
+        print(`hound ${what || 'rachel'}`, { ...result, ...out });
+    }
+
     function bot(rounds, skill = 1) {
         const all = [];
         for (let i = 0; i < rounds; i++) {
-            if (game.play.phase === 'won') { game.exit(); game.enter(); }
+            if (roundOver()) { game.exit(); game.enter(); }
             const from = events.length;
             let fed = 0;
             held = { x: 0, z: 0, throttle: skill, spout: false };
             const total = simulate(900, (time) => {
                 const { phase } = game.play;
-                if (phase === 'won') return true;
+                if (roundOver()) return true;
                 if (phase === 'powered' && !fed) fed = time;
                 let goal = ship;
                 if (phase === 'hunting') goal = squids.filter((s) => s.alive).sort((a, b) => apart(a, whale) - apart(b, whale))[0] || whale;
                 steerFor(goal);
                 return false;
             });
-            if (game.play.phase !== 'won') { print('bot gave up', { phase: game.play.phase, whale, ship, squid: squids.map((s) => [r1(s.x), r1(s.z), s.alive]) }); break; }
+            if (!roundOver()) { print('bot gave up', { phase: game.play.phase, whale, ship, squid: squids.map((s) => [r1(s.x), r1(s.z), s.alive]) }); break; }
             const mine = events.slice(from);
             const count = (name) => mine.filter((e) => e.startsWith(name)).length;
             all.push({ fed: Math.round(fed), total: Math.round(total), throws: count('throw'), hits: count('harpooned'), bumps: count('bump'), end: game.play.phase });
@@ -262,6 +290,7 @@ export function run(game) {
             simulate(n[2]);
             held = null;
         } else if (name === 'win') game.play.debug.win();
+        else if (name === 'hound') hound(args[0]);
         else if (name === 'ending') {
             if (n[0]) endings(n[0]);
             else print('ending', ending());

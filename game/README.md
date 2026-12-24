@@ -6,9 +6,10 @@ whale at the bottom of the page lifts the content away and hands you the whale:
 eat three squid, then sink the ship that has been following you. The game says
 none of this: there are no instructions, only three squid that appear in the
 corner as they are eaten. When the ship is sunk another ship collects the
-floating coffin, a line of Melville rises from the foot of the screen, and the
-page comes back by itself. The picture never scrolls; everything happens in that
-one view.
+floating coffin while a line of Melville rises from the foot of the screen; the
+line fades when she has gone, and the sea is then yours to swim until you ask
+for the page back. The picture never scrolls; everything happens in that one
+view.
 
 Everything is plain ES modules loaded straight by the browser. There is no build
 step: GitHub Pages serves these files as they are, and all the work happens in

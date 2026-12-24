@@ -7,7 +7,10 @@
 //   sinking  the ship is going down
 //   won      the ship is gone and the closing quote is showing. The Rachel comes
 //            for the coffin that is left floating and sails off with it; then `over`
-//            is emitted, and main.js brings the website back
+//            is emitted, and main.js takes the quote away
+//   roam     nothing left to do but swim, for as long as the visitor likes
+// The player steers the whale in every phase but the first. begin() and idle() start
+// afresh from any of them.
 //
 // The sea is exactly what is on screen: world.bounds is the open rectangle and the
 // islands sit in its corners. Both change whenever the window does, so positions are
@@ -42,7 +45,8 @@ const RACHEL_BESIDE = 5.6;     // how far from the coffin she stops
 const RACHEL_ARRIVES = 11.2;   // seconds after the ram, if she can make it by then; the coffin is up at 9
 const RACHEL_TAKES = 0.8;      // seconds alongside before the coffin is hoisted
 const RACHEL_STAYS = 2;        // ... and before she leaves
-const RACHEL_BERTH = 8;        // the drifting whale keeps this far off her course and the coffin
+const RACHEL_BERTH = 8;        // a resting whale keeps this far off her course and the coffin
+const QUOTE_FADES = 1.1;       // seconds the closing quote takes to go once the Rachel has
 const HARPOON_RANGE = 38;
 const HARPOON_EVERY = 5;       // seconds between throws
 const HARPOON_GRACE = 5;       // ... and before the first one
@@ -144,6 +148,8 @@ export function createPlay(world, events = {}) {
     let shipWakeTimer = 0;
     let nearIsland = null;
     let steered = false; // has the player swum at all this round?
+    let hush = 0;        // seconds until the island cards may show again after the quote
+    let resting = 0;     // seconds since the player last swam
 
     const foam = createFoam();
     scene.add(foam.mesh);
@@ -307,6 +313,8 @@ export function createPlay(world, events = {}) {
         whale.boost = 0;
         whale.kx = whale.kz = 0;
         steered = false;
+        resting = 0;
+        hush = 0;
         rachel.stage = 'away';
         rachelModel.group.visible = false;
         setEaten(0);
@@ -421,7 +429,7 @@ export function createPlay(world, events = {}) {
             throttle *= Math.hypot(ix, iz) / before;
             // only remark on it if he really insists
             edgePush = lost > 0.6 ? edgePush + dt : 0;
-            if (edgePush > 1.2 && edgeCooldown <= 0 && phase !== 'ambient') {
+            if (edgePush > 1.2 && edgeCooldown <= 0 && phase !== 'ambient' && phase !== 'won') {
                 edgeCooldown = 30;
                 emitEvent('edge');
             }
@@ -734,14 +742,16 @@ export function createPlay(world, events = {}) {
 
     // what is wrong with a leg: running close to islands, or behind the closing quote
     function legTrouble(leg) {
-        const quoteTop = bounds.maxZ - (bounds.maxZ - bounds.minZ) * 0.27;
+        // main.js puts the quote at the foot of the screen, or higher up if the wreck is low
+        const deep = bounds.maxZ - bounds.minZ, high = ship.z > deep * 0.16;
+        const quoteTop = deep * (high ? -0.28 : 0.23), quoteFoot = deep * (high ? -0.05 : 0.6);
         let trouble = 0;
         for (let i = 0; i <= leg.steps; i++) {
             for (const island of islands) {
                 const short = Math.max(0, island.radius + SHIP_ROOM.shore - fromIsland(island, leg.x[i], leg.z[i], SHIP_ROOM).d);
                 trouble += short * (5 + short);
             }
-            if (leg.z[i] > quoteTop && Math.abs(leg.x[i]) < 55) trouble += leg.length / leg.steps;
+            if (leg.z[i] > quoteTop && leg.z[i] < quoteFoot && Math.abs(leg.x[i]) < 55) trouble += leg.length / leg.steps;
         }
         return trouble;
     }
@@ -852,7 +862,8 @@ export function createPlay(world, events = {}) {
             followLeg(legOut, dt);
         }
         leaveWake(rachel, dt);
-        bounceOff(rachel);
+        // she keeps to her course whatever he does: it is always the whale who gives way
+        if (bounceOff(rachel) >= 0) pullInside(whale, WHALE_ROOM);
 
         const g = rachelModel.group;
         g.visible = true;
@@ -865,12 +876,14 @@ export function createPlay(world, events = {}) {
         if (rachel.stage === 'leaving' && rachel.along >= legOut.length) {
             rachel.stage = 'away';
             g.visible = false;
+            phase = 'roam';
+            hush = QUOTE_FADES;
             emitEvent('over');
         }
     }
 
-    // While the closing quote is up the whale just drifts, except that he swims clear of
-    // the coffin and of the water the Rachel has yet to cross.
+    // If the player lets the whale rest while the Rachel is about, he swims clear of the
+    // coffin and of the water she has yet to cross, all by himself.
     const drifting = { x: 0, z: 0, throttle: 0, spout: false };
     function drift() {
         drifting.throttle = 0;
@@ -900,7 +913,7 @@ export function createPlay(world, events = {}) {
     function moveSquid(dt, t) {
         const hx = whale.x + Math.sin(whale.heading) * WHALE_HEAD;
         const hz = whale.z + Math.cos(whale.heading) * WHALE_HEAD;
-        const hungry = phase === 'hunting' || phase === 'powered';
+        const hungry = phase !== 'ambient' && phase !== 'sinking';
 
         for (const squid of squids) {
             squid.timer += dt;
@@ -1017,8 +1030,9 @@ export function createPlay(world, events = {}) {
         bumpCooldown -= dt;
         edgeCooldown -= dt;
 
-        const steering = phase === 'ambient' ? autopilot(dt) : phase === 'won' ? drift() : input;
-        if (phase !== 'ambient' && phase !== 'won' && steering.throttle > 0) steered = true;
+        resting = input.throttle > 0 ? 0 : resting + dt;
+        const steering = phase === 'ambient' ? autopilot(dt) : phase === 'won' && resting > 1 ? drift() : input;
+        if (phase !== 'ambient' && steering.throttle > 0) steered = true;
         moveWhale(dt, steering);
         if (steering.spout) whaleModel.spout();
 
@@ -1061,14 +1075,18 @@ export function createPlay(world, events = {}) {
 
         shipState.speed = ship.afloat ? ship.speed / SHIP_SPEED : 0;
         shipState.turn = ship.afloat ? ship.turn : 0;
-        shipModel.group.position.set(ship.x, waveHeight(ship.x, ship.z, t) * 0.45, ship.z);
-        shipModel.group.rotation.y = ship.heading;
-        shipModel.update(dt, t, shipState);
+        shipModel.group.visible = phase !== 'roam'; // by then there is nothing left of her
+        if (shipModel.group.visible) {
+            shipModel.group.position.set(ship.x, waveHeight(ship.x, ship.z, t) * 0.45, ship.z);
+            shipModel.group.rotation.y = ship.heading;
+            shipModel.update(dt, t, shipState);
+        }
 
         // which island, if any, are we visiting?
-        // (the closing quote has the stage to itself)
+        // (the closing quote has the stage to itself, until it has faded)
+        hush = Math.max(0, hush - dt);
         let near = null;
-        if (phase !== 'ambient' && phase !== 'won') {
+        if (phase !== 'ambient' && phase !== 'won' && hush === 0) {
             for (const island of islands) {
                 // a little further to leave than to arrive, so the card cannot flicker
                 const reach = island.radius + NEAR_ISLAND + (island === nearIsland ? 4 : 0);
@@ -1109,6 +1127,7 @@ export function createPlay(world, events = {}) {
             win() {
                 if (!ship.afloat) return;
                 pullInside(ship, SHIP_ROOM); // she may still be arriving
+                setEaten(GOAL);
                 sinkShip();
                 phase = 'won';
                 emitEvent('won');

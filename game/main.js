@@ -4,7 +4,8 @@
 // view is the page's background (drawn at a gentle 30 frames a second, with the
 // whale idling about on its own). Clicking the whale button hides the page
 // content and hands the whale to the visitor; the picture itself does not move.
-// Once the ship is sunk a quote rises, and the page comes back by itself.
+// Once the ship is sunk a quote rises for a while; the visitor swims on for as
+// long as they like, and the page comes back when they ask for it.
 
 import * as THREE from 'three';
 import { createWorld, VIEW } from './world.js';
@@ -13,7 +14,6 @@ import { createHud } from './hud.js';
 import { createInput } from './input.js';
 
 const CAMERA_DISTANCE = 420; // how far back the camera stands; it only has to clear the tallest peak
-const QUOTE_FADE = 1.2;      // seconds the closing quote takes to fade before the page returns
 
 export function startGame({ canvas, button, enterNow = false }) {
     const stillness = matchMedia('(prefers-reduced-motion: reduce)');
@@ -36,7 +36,6 @@ export function startGame({ canvas, button, enterNow = false }) {
     let quality = 2;         // 2 = full, 1 = lower resolution, 0 = no shadows either
     let slowFor = 0;
     let shake = 0;
-    let leaving = 0;         // counts down while the closing quote fades; then the page returns
     const wreck = new THREE.Vector3();
 
     const hud = createHud({ goal: GOAL, onExit: () => exit() });
@@ -51,11 +50,8 @@ export function startGame({ canvas, button, enterNow = false }) {
             wreck.set(play.ship.x, 0, play.ship.z).project(camera);
             hud.showFinale(true, wreck.y < -0.3);
         },
-        // the last of the ending has played out
-        over: () => {
-            hud.showFinale(false);
-            leaving = QUOTE_FADE;
-        },
+        // the last of the ending has played out, and the sea is the visitor's
+        over: () => hud.showFinale(false),
         near: (island) => hud.showIsland(island),
     });
 
@@ -102,10 +98,6 @@ export function startGame({ canvas, button, enterNow = false }) {
         t += dt;
         play.update(dt, t, input.read());
         world.update(dt, t);
-        if (leaving > 0) {
-            leaving -= dt;
-            if (leaving <= 0) exit();
-        }
 
         // the only camera movement in the game: a shudder when the ship is rammed
         shake = Math.max(0, shake - dt * 1.4);
@@ -155,7 +147,6 @@ export function startGame({ canvas, button, enterNow = false }) {
     function exit() {
         if (!playing) return;
         playing = false;
-        leaving = 0;
         document.body.classList.remove('is-playing');
         play.idle();
         hud.hide();
