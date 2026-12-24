@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!--
+  Development only: show the site inside a frame of an exact size, to check
+  phone layouts on a desktop (browser windows cannot be made 390px wide).
+
+    frame.html?w=390&h=844&debug=play,skip:3
+
+  w, h   size of the frame in CSS pixels (default 390 x 844)
+  page   page to show, relative to the repository root (default index.html)
+  debug  passed through to the page (see debug.js)
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>frame</title>
+<style>
+    html, body { margin: 0; background: #223; }
+    iframe { display: block; border: 0; background: #fff; }
+</style>
+</head>
+<body>
+<script>
+    const q = new URLSearchParams(location.search);
+    const frame = document.createElement('iframe');
+    frame.width = q.get('w') || 390;
+    frame.height = q.get('h') || 844;
+    const debug = q.has('debug') ? `?debug=${encodeURIComponent(q.get('debug'))}` : '';
+    frame.src = `../../${q.get('page') || 'index.html'}${debug}`;
+    document.body.appendChild(frame);
+</script>
+</body>
+</html>
