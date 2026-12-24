@@ -56,13 +56,31 @@
                     </div>
                 </div>
 
-                <div class="research-interests">
-                    <h2>Research Interests</h2>
-                    <ul>
-                        <li>De-correlation (aka "unfolding") in particle physics experiments: This is a problem that arises when trying to extract physical quantities from data that has been affected by detector effects. I use AI methods to statistically correct for detector effects and extract the physical quantities of interest.</li>
-                        <li>Scientific foundation models: I'm interested in building large scale AI models specifically for the types of data found in fundamental physics experiments, in the hope that they can unlock entirely new classes of measurements and insights.</li>
-                        <li>Jets and QCD in collider physics experiments: The strong nuclear force is responsible for creating jets of particles in proton-proton collisions at the LHC. I'm interested in using AI and other statistical methods to study these objects in their native high-dimensionality.</li>
-                    </ul>
+                <div class="featured-plot">
+                    <h2>Recent News!</h2>
+                    <figure>
+                        <a class="plate" href="plots/eec-zjets.png" target="_blank" rel="noopener"><img src="plots/eec-zjets.png" alt="Two-point energy correlator versus angular separation z, on logarithmic axes. The ATLAS measurement rises at small angles, flattens into a plateau at intermediate angles, and rises again at wide angles. Two simulations are overlaid, with a panel below showing their ratio to the data."></a>
+                        <figcaption>
+                            The two-point energy correlator in Z+jets events, measured with the ATLAS detector (black) and compared to two simulations (pink and blue). ATLAS Collaboration, <a href="https://arxiv.org/abs/2611.24270" target="_blank" rel="noopener">arXiv:2611.24270</a>, Fig. 5, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+                        </figcaption>
+                    </figure>
+                    <p>
+                        The measurement that was the centerpiece of my Ph.D. thesis is now public!
+                        The plot above is one of my favorites from the paper linked below, a plot of the two-point energy correlator.
+                        This observable looks at every pair of particles produced in an LHC collision and asks how much energy they carry as a function of the angle between them.
+                        The flat section at intermediate angular separation, where the plot deviates from linear scaling, is evidence of quarks and gluons interacting through the strong nuclear force.
+                    </p>
+                    <p>
+                        This observable has a long history in particle physics, but this measurement is special because the underlying cross section is unbinned and high-dimensional, allowing the correlator to be measured with exquisite precision across a large range of angular separation.
+                        Behind this plot are several thousand transformer neural networks working in concert to process the data and produce a cross section differential in roughly 150 observables.
+                        Even better, the cross section is public, so anyone can download the data and make plots of this observable and many others!
+                        Learn more at the links below.
+                    </p>
+                    <div class="pub-links">
+                        <a href="https://arxiv.org/abs/2611.24270" target="_blank" rel="noopener">Paper</a>
+                        <a href="https://gitlab.cern.ch/atlas/open-data/sm-z-jets-omnifold-2026" target="_blank" rel="noopener">Code</a>
+                        <a href="https://opendata.cern.ch/record/atlas-160005" target="_blank" rel="noopener">Data</a>
+                    </div>
                 </div>
             </section>
 
