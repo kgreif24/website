@@ -391,40 +391,60 @@ body {
     margin-top: var(--space-md);
 }
 
-.research-interests {
-    background: var(--off-white);
-    border-radius: 8px;
-    padding: var(--space-xl);
-    border-left: 4px solid var(--sea-primary);
-}
-
-.research-interests h2 {
+.featured-plot h2 {
     font-size: 1.4rem;
     margin: 0 0 var(--space-lg);
     padding-bottom: var(--space-sm);
-    border-bottom: 1px solid var(--sea-sky);
+    border-bottom: 1px solid #d9c9a8;
 }
 
-.research-interests ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
+.featured-plot figure {
+    margin: 0 0 var(--space-lg);
+    text-align: center;
 }
 
-.research-interests li {
-    padding: var(--space-sm) 0;
-    padding-left: var(--space-lg);
-    position: relative;
-    color: var(--text-secondary);
-    font-size: 1.05rem;
+/* mounted like a plate in an old textbook: parchment mat, double sepia rule */
+.featured-plot .plate {
+    display: block;
+    max-width: 620px;
+    margin: 0 auto;
+    padding: var(--space-md);
+    background: #f5ecd9;
+    border: 4px double #a58a5c;
+    line-height: 0;
 }
 
-.research-interests li::before {
-    content: '→';
-    position: absolute;
-    left: 0;
+.featured-plot .plate img {
+    width: 100%;
+    height: auto;
+    background: var(--white);
+    border: 1px solid #d9c9a8;
+}
+
+.featured-plot figcaption {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    color: #4a3b2a; /* sepia ink, as in the pitch */
+    max-width: 620px;
+    margin: var(--space-md) auto 0;
+}
+
+.featured-plot figcaption a {
     color: var(--sea-primary);
-    font-weight: 600;
+}
+
+.featured-plot p {
+    font-size: 1.05rem;
+    color: var(--text-secondary);
+    margin: 0 0 var(--space-md);
+}
+
+@media (max-width: 700px) {
+    .featured-plot .plate {
+        padding: var(--space-sm);
+    }
 }
 
 /* ==========================================================================
