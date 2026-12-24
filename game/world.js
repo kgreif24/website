@@ -35,7 +35,7 @@ export const ISLANDS = [
         card: {
             kicker: '2016 – 2020',
             title: 'University of Notre Dame',
-            body: 'Where it all started. I went to Notre Dame for my B.S. in Physics and the Program of Liberal Studies, which is a great-books focused humanities major. I started building neural networks for particle physics here in 2018. My first neural network was written in theano!',
+            body: 'Where it all started. I went to Notre Dame for my B.S. in Physics and the Program of Liberal Studies, which is a great-books focused humanities major. I started building neural networks for particle physics here in 2018.',
         },
     },
     {
